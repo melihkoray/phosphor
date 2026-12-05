@@ -81,7 +81,7 @@ The other pages, shown here in the VFD look:
 
 | | |
 |---|---|
-| ![Clock](media/clock.gif) | **Clock.** Big segment digits, date, battery, 12 or 24 hour. Alarm: tap the bell to switch it on or off, tap the alarm hours (+1) or minutes (+5) to set it; it wakes you with the radio. |
+| ![Clock](media/clock.gif) | **Clock.** Big segment digits, date, battery, 12 or 24 hour. Alarm: hold the bell to switch it on or off, tap the alarm hours (+1) or minutes (+5) to set it (a tap never switches it on); it wakes you with the radio. |
 | ![Weather](media/weather.gif) | **Weather.** Now and the next three days for your city ([Open-Meteo](https://open-meteo.com), no key). Tap for the days after. |
 | ![Timer](media/timer.gif) | **Timer.** Add or remove 1, 5 or 10 minutes by touch, up to 99; it rings at the end. |
 | ![Study](media/study.gif) | **Focus timer.** Pomodoro rounds in a little study room. |
@@ -138,6 +138,9 @@ V2; V1 is untested: see the note at the top) and a USB-C data cable.
    - **City:** search by name; weather and the time zone follow it.
    - **Language:** English or Turkish screen texts.
    - **Clock:** 12 or 24 hour.
+   - **Switch °C / °F every:** seconds between the two units on the weather readings (0 keeps the chosen unit).
+   - **Auto page:** the pages the board turns through by itself (clock, radio and weather to start with; the radio
+     only while it plays). Switch auto page on and pick how often on the board, under **Settings > Auto page**. It rests during night dim. **Page effect** picks how it changes pages: roll (the new page drops from the top), fade, slide or off; a swipe always slides.
    - **Focus timer:** focus, short and long break minutes.
    - **Radio:** groups and stations. Search [Radio Browser](https://www.radio-browser.info) or paste a stream URL,
      test it on the device, reorder, delete, export the list to a file and import it again.
@@ -145,7 +148,7 @@ V2; V1 is untested: see the note at the top) and a USB-C data cable.
 Settings are stored on the board and survive restarts and updates (a reinstall with **Erase device** clears them).
 
 **Touch:** swipe left for the next page, right for the previous one, up or down for the volume; taps work the page's
-own buttons. Hold on the clock to switch the alarm on or off, hold on a timer to reset it. **Settings > Help** on the
+own buttons. Hold the bell on the clock to switch the alarm on or off, hold on a timer to reset it. **Settings > Help** on the
 board lists every gesture. Back buttons: PWR turns the screen off and on (hold 3 s on battery to power off), BOOT
 changes brightness (hold 5 s to forget Wi-Fi and open the setup again), RESET restarts.
 

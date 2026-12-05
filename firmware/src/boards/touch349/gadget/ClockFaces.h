@@ -31,6 +31,7 @@ struct WeatherFace {
   bool day;
   String condition, humidity, wind;
   String days[3];
+  String time;  // top right corner, drawn over the sky picture
 };
 void RadioFaces_Draw(const RadioFaceData &face);
 void RadioFaces_Border();

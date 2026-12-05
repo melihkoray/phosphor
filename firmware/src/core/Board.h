@@ -18,6 +18,10 @@ struct Sensors {
   bool charging = false;   // on USB power / charging (inferred on boards without a charge pin)
 };
 
+// How the next page comes in (Board::pageTransition): slid in from the right (the next page) or the left, rolled
+// down from the top, faded over the old one, or at once.
+enum class PageFx : uint8_t { None, SlideNext, SlidePrev, Roll, Fade };
+
 class Board {
  public:
   virtual ~Board() = default;
@@ -63,6 +67,9 @@ class Board {
   // Screen off/on without cutting power (backlight dark, nothing drawn). displayOn() is -1 without a control.
   virtual void setDisplayOn(bool on) {}
   virtual int displayOn() const { return -1; }
+  // The page changes: the next picture comes in with this transition. Call before the new page is drawn, while the
+  // old one is still on screen.
+  virtual void pageTransition(PageFx fx) {}
 
   // A board that runs its own pages with touch navigation (the 3.49 bar as a desk gadget): home is the clock, the
   // board turns touches into page changes itself (keyDown() stays false), tick() runs every loop, and animated pages

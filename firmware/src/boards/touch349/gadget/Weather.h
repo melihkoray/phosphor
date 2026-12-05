@@ -19,12 +19,14 @@ struct WeatherNow {
   uint32_t fetched_ms = 0;
   int temp = 0;
   int humidity = 0;
-  int wind = 0;  // km/h
+  int wind = 0;  // km/h, mph when fahr
+  bool fahr = false;  // temperatures in °F (and wind in mph): the unit on screen right now
   bool day = true;
   Sky sky = Sky::Unknown;
   WeatherDay next[3];
 };
 
 void Weather_Begin();
-WeatherNow Weather_Get();
+WeatherNow Weather_Get();  // in the unit to show now (settings unit, or the other one in the flip half)
+bool Weather_Fahrenheit();  // that unit
 const char *Weather_SkyName(Sky s);  // Turkish, upper case
