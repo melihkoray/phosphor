@@ -157,6 +157,10 @@ void WeatherFaces_Draw(const WeatherFace &f)
     text(s.c_str(), x, y, p, { color });
   };
   uint16_t secondary = atari ? PEACH : BLUE;
+  if (f.weather.valid && settings::unitFlipSec() > 0) {  // the unit switches by itself: say which one, under the ring
+    const char *u = f.weather.fahr ? "F" : "C";
+    reading(u, degree + 9 - textWidth(u, 3) / 2, 46, 3, WHITE);
+  }
   String hum = settings::tr() ? "%" + String(f.weather.humidity) : String(f.weather.humidity) + "%";
   String humLine = String(L("HUM ", "NEM ")) + hum, windLine = String(L("WIND ", "RÜZGAR ")) + String(f.weather.wind);
   // The VFD split (big condition, two reading lines beside it) only where the theme font leaves room before the
@@ -172,7 +176,7 @@ void WeatherFaces_Draw(const WeatherFace &f)
   } else {
     reading(f.condition, 20, 126, 2, WHITE);
     if (f.weather.valid) reading(hum + "  " + String(f.weather.wind) +
-      (settings::fahrenheit() ? " MPH" : L(" KM/H", " KM/SA")), 20, 150, 2, secondary);
+      (f.weather.fahr ? " MPH" : L(" KM/H", " KM/SA")), 20, 150, 2, secondary);
   }
   for (int i = 0; i < 3; i++) {
     const WeatherDay &d = f.weather.next[i];
@@ -188,6 +192,16 @@ void WeatherFaces_Draw(const WeatherFace &f)
     if (!atari) rect(rx - 2, 146, 10, 10, 0);
     rect(rx, 148, 6, 2, WHITE); rect(rx, 152, 6, 2, WHITE);
     rect(rx, 148, 2, 6, WHITE); rect(rx + 4, 148, 2, 6, WHITE);
+  }
+  if (f.time.length()) {
+    // The time in the top right corner, last so the sky picture and its rain or snow pass behind it: a black panel
+    // with a 2 px rim in the theme's second color, like the machine's own boxes, the digits in white.
+    const int p = 2, tw = textWidth(f.time.c_str(), p), th = style().font->h * p;
+    const int x = W - 16 - tw, y = 10;
+    const int bx = x - 10, by = y - 6, bw = tw + 20, bh = th + 12;
+    rect(bx, by, bw, bh, secondary);
+    rect(bx + 2, by + 2, bw - 4, bh - 4, 0);
+    text(f.time.c_str(), x, y, p, { WHITE });
   }
   setStyle(saved);
 }

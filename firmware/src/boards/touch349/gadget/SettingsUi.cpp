@@ -21,7 +21,7 @@ using namespace vfd;
 // Items and texts
 // ---------------------------------------------------------------------------------------------------------------------
 
-enum Item : uint8_t { THEME, CLOCK, UNITS, LANG, BRIGHT, CITY, CYCLE, HOLIDAYS, NIGHT, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
+enum Item : uint8_t { THEME, CLOCK, UNITS, UFLIP, LANG, BRIGHT, CITY, CYCLE, AUTOPG, PAGEFX, HOLIDAYS, NIGHT, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
 
 struct ItemText {
   const char *en, *tr;            // in the list
@@ -32,10 +32,13 @@ static const ItemText ITEMS[ITEM_COUNT] = {
   { "THEME", "TEMA", "LOOK OF EVERY PAGE", "TÜM SAYFALARIN GÖRÜNÜMÜ" },
   { "CLOCK", "SAAT", "CLOCK STYLE", "SAAT BİÇİMİ" },
   { "UNITS", "BİRİM", "TEMPERATURE", "SICAKLIK" },
+  { "°C/°F SWITCH", "°C/°F GEÇİŞ", "WEATHER UNITS TAKE TURNS", "HAVA BİRİMLERİ SIRAYLA" },
   { "LANGUAGE", "DİL", "TEXT ON SCREEN", "EKRANDAKİ YAZILAR" },
   { "BRIGHTNESS", "PARLAKLIK", "SCREEN LIGHT", "EKRAN IŞIĞI" },
   { "CITY", "ŞEHİR", "WEATHER AND TIME ZONE", "HAVA DURUMU VE SAAT DİLİMİ" },
-  { "AUTO PAGE", "OTO SAYFA", "AMBIENT PAGES TURN BY THEMSELVES", "SAHNELER KENDİLİĞİNDEN DÖNER" },
+  { "AUTO PAGE", "OTO SAYFA", "CHOSEN PAGES TURN BY THEMSELVES", "SEÇİLEN SAYFALAR SIRAYLA GELİR" },
+  { "AUTO PAGES", "OTO SAYFALAR", "TAP THE NAME: IN OR OUT", "İSME DOKUN: EKLE YA DA ÇIKAR" },
+  { "PAGE EFFECT", "GEÇİŞ", "HOW AUTO PAGE CHANGES PAGES", "OTO SAYFA NASIL GEÇER" },
   { "HOLIDAYS", "YILBAŞI", "WINTER LIGHTS ON THE SNOW PAGE", "KAR SAYFASINDA YILBAŞI IŞIKLARI" },
   { "NIGHT DIM", "GECE KISMA", "SCREEN DIMS AT NIGHT", "EKRAN GECE KISILIR" },
   { "PAGES", "SAYFALAR", "TAP THE NAME: SHOW OR HIDE", "İSME DOKUN: GÖSTER YA DA GİZLE" },
@@ -55,8 +58,8 @@ static const HelpPage HELP_PAGES[] = {
     { "SWIPE LEFT/RIGHT: NEXT PAGE", "SWIPE UP/DOWN: VOLUME", "TAP OR HOLD THINGS ON SCREEN", "IN AN APP: SWIPE SIDEWAYS = BACK" },
     { "SAĞA/SOLA KAYDIR: SAYFA", "YUKARI/AŞAĞI KAYDIR: SES", "EKRANDAKİLERE DOKUN, BASILI TUT", "UYGULAMADA: YANA KAYDIR = GERİ" } },
   { "CLOCK", "SAAT",
-    { "TAP THE BELL: ALARM ON/OFF", "TAP ALARM HOURS: +1 HOUR", "TAP ALARM MINUTES: +5 MIN", "HOLD: ALARM ON/OFF" },
-    { "ZİLE DOKUN: ALARM AÇ/KAPA", "ALARM SAATİNE DOKUN: +1 SAAT", "DAKİKAYA DOKUN: +5 DAKİKA", "BASILI TUT: ALARM AÇ/KAPA" } },
+    { "HOLD THE BELL: ALARM ON/OFF", "TAP ALARM HOURS: +1 HOUR", "TAP ALARM MINUTES: +5 MIN", "A TAP NEVER SWITCHES IT ON" },
+    { "ZİLİ BASILI TUT: ALARM AÇ/KAPA", "ALARM SAATİNE DOKUN: +1 SAAT", "DAKİKAYA DOKUN: +5 DAKİKA", "DOKUNMAK ALARMI AÇMAZ" } },
   { "RADIO", "RADYO",
     { "TAP: PLAY / STOP", "GENRE KEY: PLAY, AGAIN: NEXT", "HOLD THE EQUALIZER: NEW LOOK", "HOLD THE DANCERS: CHANGE" },
     { "DOKUN: ÇAL / DURDUR", "TÜR: ÇAL, TEKRAR: SONRAKİ", "EKOLAYZIRA BASILI TUT: DEĞİŞ", "DANSÇILARA BASILI TUT: DEĞİŞ" } },
@@ -120,7 +123,8 @@ static const City CITIES[] = {
 };
 static constexpr int CITY_COUNT = sizeof(CITIES) / sizeof(CITIES[0]);
 
-static const uint8_t CYCLES[] = { 0, 1, 5, 15 };  // auto page, minutes
+static const uint16_t CYCLES[] = { 0, 15, 30, 60, 300, 900 };  // auto page, seconds
+static const uint8_t FLIPS[] = { 0, 5, 10, 30, 60 };  // °C/°F switch, seconds (the web page takes any 0-3600)
 
 // ---------------------------------------------------------------------------------------------------------------------
 // State
@@ -131,7 +135,8 @@ static bool prefs_open = false;
 static int sel = 0;       // selected item
 static int help_page = 0;
 static int page_sel = 1;  // PAGES item: the page the arrows picked (index in Gadget_Page*, 0 = the clock)
-static int cycle_min = -1;  // -1 = not read yet
+static int auto_sel = 0;  // AUTO PAGES item: the same, for the auto page list
+static int cycle_sec = -1;  // -1 = not read yet
 static int xmas = -1;       // holidays: 0 = by the date, 1 = always, 2 = never; -1 = not read yet
 
 static int city_idx = -1;          // city picked from the list, -1 = the saved one
@@ -153,13 +158,19 @@ static void openPrefs()
   prefs_open = true;
 }
 
-int SettingsUi_CycleMin()
+int SettingsUi_CycleSec()
 {
-  if (cycle_min < 0) {
+  if (cycle_sec < 0) {
     openPrefs();
-    cycle_min = prefs.getUChar("cycle", 0);
+    if (prefs.isKey("cycle_s")) {
+      cycle_sec = prefs.getUShort("cycle_s", 0);
+    } else {  // before the 30 s step it was kept in minutes: carry the choice over once
+      cycle_sec = prefs.getUChar("cycle", 0) * 60;
+      prefs.putUShort("cycle_s", cycle_sec);
+      prefs.remove("cycle");
+    }
   }
-  return cycle_min;
+  return cycle_sec;
 }
 
 static int xmasMode()
@@ -305,6 +316,13 @@ static void change(int dir)
     case THEME: theme::set((theme::Id)((theme::current() + dir + theme::COUNT) % theme::COUNT)); break;
     case CLOCK: apply(settings::h24() ? "h24=0\n" : "h24=1\n"); break;
     case UNITS: apply(settings::fahrenheit() ? "unit=c\n" : "unit=f\n"); break;
+    case UFLIP: {  // the next step of FLIPS in that direction; a value set on the web page steps to its neighbor
+      int n = sizeof(FLIPS), cur = settings::unitFlipSec(), to = dir > 0 ? FLIPS[0] : FLIPS[n - 1];
+      if (dir > 0) { for (int i = 0; i < n; i++) if (FLIPS[i] > cur) { to = FLIPS[i]; break; } }
+      else { for (int i = n - 1; i >= 0; i--) if (FLIPS[i] < cur) { to = FLIPS[i]; break; } }
+      apply("flip=" + String(to) + "\n");
+      break;
+    }
     case LANG: apply(settings::tr() ? "lang=en\n" : "lang=tr\n"); break;
     case BRIGHT: {
       int b = board().brightness();
@@ -320,16 +338,31 @@ static void change(int dir)
       look = Look::Idle;
       break;
     case CYCLE: {
-      int n = sizeof(CYCLES), i = 0;
-      while (i < n && CYCLES[i] != SettingsUi_CycleMin()) i++;
-      cycle_min = CYCLES[(i + dir + n) % n];
+      int n = sizeof(CYCLES) / sizeof(CYCLES[0]), i = 0;
+      while (i < n && CYCLES[i] != SettingsUi_CycleSec()) i++;
+      cycle_sec = CYCLES[(i + dir + n) % n];
       openPrefs();
-      prefs.putUChar("cycle", cycle_min);
+      prefs.putUShort("cycle_s", cycle_sec);
       break;
     }
     case HOLIDAYS: SettingsUi_SetHolidays((xmasMode() + dir + 3) % 3); break;
     case NIGHT: apply((String("night=") + (settings::nightMode() + dir + settings::NIGHT_MODES) % settings::NIGHT_MODES + "\n").c_str()); break;
     case PAGES: page_sel = (page_sel + dir + Gadget_PageCount()) % Gadget_PageCount(); break;
+    case PAGEFX: {
+      static const char *const KEYS[] = { "roll", "fade", "slide", "off" };
+      int i = 0;
+      while (i < 4 && strcmp(KEYS[i], settings::autoFxKey())) i++;
+      apply(String("fx=") + KEYS[(i + dir + 4) % 4] + "\n");
+      break;
+    }
+    case AUTOPG: {  // only the pages that can be in the list
+      int n = Gadget_PageCount();
+      for (int k = 0; k < n; k++) {
+        auto_sel = (auto_sel + dir + n) % n;
+        if (Gadget_PageCanAuto(auto_sel)) break;
+      }
+      break;
+    }
     case HELP: help_page = (help_page + dir + HELP_COUNT) % HELP_COUNT; break;
     default: return;
   }
@@ -404,6 +437,12 @@ static void drawValue()
       value = settings::fahrenheit() ? "°F" : "°C";
       note = settings::fahrenheit() ? "FAHRENHEIT" : L("CELSIUS", "SANTİGRAT");
       break;
+    case UFLIP: {
+      int s = settings::unitFlipSec();
+      value = s ? String(s) + L(" SEC", " SN") : String(L("OFF", "KAPALI"));
+      note = s ? L("°C AND °F TAKE TURNS", "°C VE °F SIRAYLA") : L("ONLY THE UNIT ABOVE", "SADECE SEÇİLİ BİRİM");
+      break;
+    }
     case LANG: value = settings::tr() ? "TÜRKÇE" : "ENGLISH"; break;
     case BRIGHT: {
       int b = board().brightness();
@@ -418,8 +457,8 @@ static void drawValue()
       else note = L("TAP THE NAME: FIND ME BY IP", "İSME DOKUN: IP İLE BUL");
       break;
     case CYCLE: {
-      int m = SettingsUi_CycleMin();
-      value = m ? String(m) + L(" MIN", " DK") : String(L("OFF", "KAPALI"));
+      int s = SettingsUi_CycleSec();
+      value = !s ? String(L("OFF", "KAPALI")) : s < 60 ? String(s) + L(" SEC", " SN") : String(s / 60) + L(" MIN", " DK");
       break;
     }
     case PAGES: {
@@ -428,6 +467,24 @@ static void drawValue()
       bool shown = Gadget_PageShown(page_sel);
       note_hot = !shown;
       note = !Gadget_PageCanHide(page_sel) ? L("ALWAYS SHOWN", "HEP GÖRÜNÜR") : shown ? L("SHOWN", "GÖRÜNÜR") : L("HIDDEN", "GİZLİ");
+      break;
+    }
+    case AUTOPG: {
+      auto_sel = constrain(auto_sel, 0, Gadget_PageCount() - 1);
+      if (!Gadget_PageCanAuto(auto_sel)) auto_sel = 0;  // the clock
+      value = Gadget_PageName(auto_sel);
+      bool in = Gadget_PageAuto(auto_sel);
+      note_hot = !in;
+      note = !in ? L("NOT IN AUTO PAGE", "LİSTEDE DEĞİL") : Gadget_PageIsRadio(auto_sel) ? L("IN, WHILE IT PLAYS", "LİSTEDE, ÇALARKEN")
+                                                                                      : L("IN AUTO PAGE", "LİSTEDE");
+      if (!SettingsUi_CycleSec() && in) note = L("IN: SWITCH AUTO PAGE ON", "LİSTEDE: OTO SAYFAYI AÇ");
+      break;
+    }
+    case PAGEFX: {
+      String k = settings::autoFxKey();
+      value = k == "fade" ? L("FADE", "SOLMA") : k == "slide" ? L("SLIDE", "KAYMA") : k == "off" ? L("OFF", "KAPALI") : L("ROLL", "YUVARLANMA");
+      note = k == "roll" ? L("NEW PAGE DROPS FROM THE TOP", "YENİ SAYFA ÜSTTEN İNER") : k == "fade" ? L("OLD PAGE MELTS INTO THE NEW", "ESKİ SAYFA YENİSİNE KARIŞIR")
+           : k == "slide" ? L("NEW PAGE COMES FROM THE SIDE", "YENİ SAYFA YANDAN GELİR") : L("PAGES CHANGE AT ONCE", "SAYFALAR HEMEN DEĞİŞİR");
       break;
     }
     case HOLIDAYS: {
@@ -460,7 +517,7 @@ static void drawValue()
     }
   } else if (note.length()) {
     int w = textWidth(note.c_str(), 2);
-    text(note.c_str(), (PX0 + PX1 - w) / 2, 124, 2, look == Look::Running || note_hot ? HOT_INK : sel == PAGES ? LIT_INK : DIM_INK);
+    text(note.c_str(), (PX0 + PX1 - w) / 2, 124, 2, look == Look::Running || note_hot ? HOT_INK : sel == PAGES || sel == AUTOPG ? LIT_INK : DIM_INK);
   }
 }
 
@@ -567,6 +624,7 @@ void SettingsUi_Tap(int x, int y)
   else if (x > ZONE_R) change(1);
   else if (sel == CITY) startLookup();
   else if (sel == PAGES) Gadget_PageSetShown(page_sel, !Gadget_PageShown(page_sel));
+  else if (sel == AUTOPG) Gadget_PageSetAuto(auto_sel, !Gadget_PageAuto(auto_sel));
   else change(1);
 }
 
