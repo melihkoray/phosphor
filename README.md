@@ -151,6 +151,12 @@ changes brightness (hold 5 s to forget Wi-Fi and open the setup again), RESET re
 
 <img src="docs/img/buttons.jpg" width="600" alt="The back edge of the board: the BOOT, PWR and RESET buttons on the left, the speaker in the middle">
 
+## Desk stand
+
+[`hardware/esp32_rest_stand.stl`](hardware/esp32_rest_stand.stl) is a 3D-printable stand that holds the board on the
+desk, leaning back 30°. The bottom edge sits in a groove and the back rests on the angled support. It is
+80 × 60 × 37 mm and prints without supports when laid flat on its base.
+
 ## Troubleshooting
 
 - **No "USB JTAG/serial debug unit" in the port list:** try another cable (many only charge) or USB port. Still
