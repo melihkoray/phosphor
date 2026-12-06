@@ -125,6 +125,36 @@ void MachineWashText(const String &s, int x, int y, uint16_t colorOverride)
   }
 }
 
+void PressureArrow(int8_t trend, int x, int y, int p, uint16_t color)
+{
+  static const char *const UP[] = { "..#..", ".###.", "#.#.#", "..#..", "..#..", "..#..", "..#.." };
+  static const char *const FAST[] = { "..#..", ".#.#.", "#...#", "..#..", ".#.#.", "#...#", "....." };
+  static const char *const STEADY[] = { ".....", "..#..", "...#.", "#####", "...#.", "..#..", "....." };
+  const char *const *rows = trend == 0 ? STEADY : (trend == 2 || trend == -2) ? FAST : UP;
+  if (trend >= 0) {
+    sprite(rows, 7, x, y, p, color);
+    return;
+  }
+  const char *down[7];  // falling: the rising shape upside down
+  for (int i = 0; i < 7; i++) down[i] = rows[6 - i];
+  sprite(down, 7, x, y, p, color);
+}
+
+String WeatherTown(int max_w, int p)
+{
+  String t = settings::city();
+  int comma = t.indexOf(',');
+  if (comma > 0) t = t.substring(0, comma);
+  t.trim();
+  while (t.length() && textWidth(t.c_str(), p) > max_w) {  // drop the last letter, UTF-8 continuation bytes with it
+    int n = t.length() - 1;
+    while (n > 0 && (t[n] & 0xC0) == 0x80) n--;
+    t = t.substring(0, n);
+    t.trim();
+  }
+  return t;
+}
+
 void WeatherFaces_Draw(const WeatherFace &f)
 {
   Style saved = style();
@@ -193,15 +223,34 @@ void WeatherFaces_Draw(const WeatherFace &f)
     rect(rx, 148, 6, 2, WHITE); rect(rx, 152, 6, 2, WHITE);
     rect(rx, 148, 2, 6, WHITE); rect(rx + 4, 148, 2, 6, WHITE);
   }
+  {
+    // The town in the top left of the sky, a panel like the time's across from it.
+    const int p = 2, th = style().font->h * p, x = 252, y = 10;
+    String town = WeatherTown(170, p);
+    if (town.length()) {
+      const int tw = textWidth(town.c_str(), p), bx = x - 10, by = y - 6, bw = tw + 20, bh = th + 12;
+      rect(bx, by, bw, bh, secondary);
+      rect(bx + 2, by + 2, bw - 4, bh - 4, 0);
+      text(town.c_str(), x, y, p, { WHITE });
+    }
+  }
   if (f.time.length()) {
     // The time in the top right corner, last so the sky picture and its rain or snow pass behind it: a black panel
     // with a 2 px rim in the theme's second color, like the machine's own boxes, the digits in white.
-    const int p = 2, tw = textWidth(f.time.c_str(), p), th = style().font->h * p;
-    const int x = W - 16 - tw, y = 10;
-    const int bx = x - 10, by = y - 6, bw = tw + 20, bh = th + 12;
+    // Under it, the pressure and its 3-hour trend arrow, right aligned with the time.
+    const int p = 2, tw = textWidth(f.time.c_str(), p), th = style().font->h * p, y = 10, right = W - 16;
+    String pr = Weather_PressureText(f.weather);
+    const int pw = pr.length() ? textWidth(pr.c_str(), p) + 2 * p + PRESSURE_ARROW_W * p : 0;
+    const int cw = max(tw, pw), gap = 6;
+    const int bx = right - cw - 10, by = y - 6, bw = cw + 20, bh = th + 12 + (pw ? th + gap : 0);
     rect(bx, by, bw, bh, secondary);
     rect(bx + 2, by + 2, bw - 4, bh - 4, 0);
-    text(f.time.c_str(), x, y, p, { WHITE });
+    text(f.time.c_str(), right - tw, y, p, { WHITE });
+    if (pw) {
+      const int py = y + th + gap;
+      text(pr.c_str(), right - pw, py, p, { secondary });
+      PressureArrow(f.weather.trend, right - PRESSURE_ARROW_W * p, py, p, WHITE);
+    }
   }
   setStyle(saved);
 }

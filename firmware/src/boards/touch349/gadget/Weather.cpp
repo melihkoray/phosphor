@@ -11,7 +11,8 @@ static String weatherUrl()
 {
   return "http://api.open-meteo.com/v1/forecast?latitude=" + String(settings::lat(), 4) +
          "&longitude=" + String(settings::lon(), 4) +
-         "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day"
+         "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day,pressure_msl"
+         "&hourly=pressure_msl&past_hours=3&forecast_hours=1"  // the pressure 3 hours ago, for the trend
          "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4";
 }  // always °C and km/h: Weather_Get converts, so the screen can switch units without a new fetch
 #define REFRESH_MS (20 * 60 * 1000UL)
@@ -122,6 +123,15 @@ static bool fetch()
   if (numberAfter(body, cur, "\"wind_speed_10m\":", v)) r.wind = v, w.wind = lroundf(v);
   if (numberAfter(body, cur, "\"weather_code\":", v)) w.sky = skyFromCode((int)v);
   if (numberAfter(body, cur, "\"is_day\":", v)) w.day = v > 0.5f;
+  if (numberAfter(body, cur, "\"pressure_msl\":", v) && v > 800) {
+    w.pressure = v;
+    // Trend: now against 3 hours ago. Under 1 hPa is steady; 3 hPa or more in 3 hours counts as a fast change.
+    String hours[4];
+    if (arrayAfter(body, "\"hourly\":{", "\"pressure_msl\":", hours, 4) > 0 && hours[0] != "null") {
+      float d = v - hours[0].toFloat();
+      w.trend = d >= 3 ? 2 : d >= 1 ? 1 : d <= -3 ? -2 : d <= -1 ? -1 : 0;
+    }
+  }
 
   String dates[4], codes[4], maxes[4], mins[4], rains[4];
   const char *daily = "\"daily\":{";
@@ -144,7 +154,7 @@ static bool fetch()
   current = w;
   raw = r;
   xSemaphoreGive(mx);
-  Serial.printf("weather: %d C, %s\n", w.temp, Weather_SkyName(w.sky));
+  Serial.printf("weather: %d C, %s, %.1f hPa trend %d\n", w.temp, Weather_SkyName(w.sky), w.pressure, w.trend);
   return true;
 }
 
@@ -174,6 +184,13 @@ bool Weather_Fahrenheit()
   int s = settings::unitFlipSec();
   if (s <= 0) return f;
   return ((millis() / 1000 / s) & 1) ? !f : f;
+}
+
+String Weather_PressureText(const WeatherNow &w)
+{
+  if (w.pressure <= 0) return "";
+  if (w.fahr) return String(w.pressure * 0.0295300f, 2);
+  return String(lroundf(w.pressure));
 }
 
 static int toF(float c) { return lroundf(c * 9.0f / 5.0f + 32.0f); }

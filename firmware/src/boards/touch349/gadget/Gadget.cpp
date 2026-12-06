@@ -800,16 +800,38 @@ static uint32_t forecast_until = 0;  // tap on the weather page: the next days, 
 
 // The time in the top right corner of the weather page, where the other pages have it. The sky matrix runs under that
 // corner, so the time sits in a dark rounded window with a thin unlit rim: the dots stop at its edge, like glass.
-static void weatherClock(const String &t)
+// The town in the top left corner of the sky, in a window like the time's across from it.
+static void weatherTown()
 {
-  const int p = 2, tw = textWidth(t.c_str(), p), th = style().font->h * p;
-  const int x = W - 14 - tw, y = 10;
-  const int bx = x - 10, by = y - 7, bw = tw + 20, bh = th + 14;
+  const int p = 2, th = style().font->h * p, x = SKY_X + 14, y = 10;
+  String town = WeatherTown(170, p);
+  if (!town.length()) return;
+  const int tw = textWidth(town.c_str(), p), bx = x - 10, by = y - 7, bw = tw + 20, bh = th + 14;
   rect(bx + 1, by, bw - 2, bh, GHOST);  // rim, corners cut
   rect(bx, by + 1, bw, bh - 2, GHOST);
   rect(bx + 2, by + 1, bw - 4, bh - 2, BG);
   rect(bx + 1, by + 2, bw - 2, bh - 4, BG);
-  text(t.c_str(), x, y, p, LIT_INK);
+  text(town.c_str(), x, y, p, DIM_INK);
+}
+
+// Under the time: the pressure and its 3-hour trend arrow, right aligned with it.
+static void weatherClock(const String &t, const WeatherNow &w)
+{
+  const int p = 2, tw = textWidth(t.c_str(), p), th = style().font->h * p, y = 10, right = W - 14;
+  String pr = Weather_PressureText(w);
+  const int pw = pr.length() ? textWidth(pr.c_str(), p) + 2 * p + PRESSURE_ARROW_W * p : 0;
+  const int cw = max(tw, pw), gap = 6;
+  const int bx = right - cw - 10, by = y - 7, bw = cw + 20, bh = th + 14 + (pw ? th + gap : 0);
+  rect(bx + 1, by, bw - 2, bh, GHOST);  // rim, corners cut
+  rect(bx, by + 1, bw, bh - 2, GHOST);
+  rect(bx + 2, by + 1, bw - 4, bh - 2, BG);
+  rect(bx + 1, by + 2, bw - 2, bh - 4, BG);
+  text(t.c_str(), right - tw, y, p, LIT_INK);
+  if (pw) {
+    const int py = y + th + gap;
+    text(pr.c_str(), right - pw, py, p, DIM_INK);
+    PressureArrow(w.trend, right - PRESSURE_ARROW_W * p, py, p, w.trend ? LIT : DIM);
+  }
 }
 
 static void drawWeather(const DateTime &now)
@@ -877,7 +899,8 @@ static void drawWeather(const DateTime &now)
     text(weekdayName(d.weekday), x + 26, 148, 2, DIM_INK);
     text((String(d.t_max) + "°").c_str(), x + 72, 148, 2, LIT_INK);
   }
-  weatherClock(hhmm(now));  // last: on top of the sky
+  weatherTown();
+  weatherClock(hhmm(now), w);  // last: on top of the sky
 }
 
 static const int8_t COUNT_STEPS[] = { -1, 1, 5, 10 };
