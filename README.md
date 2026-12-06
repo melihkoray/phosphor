@@ -86,6 +86,16 @@ The other pages, shown here in the VFD look:
 | ![Timer](media/timer.gif) | **Timer.** Add or remove 1, 5 or 10 minutes by touch, up to 99; it rings at the end. |
 | ![Study](media/study.gif) | **Focus timer.** Pomodoro rounds in a little study room. |
 
+**The pressure arrow** on the weather page compares the sea-level pressure now with 3 hours ago:
+
+| Arrow | Change in 3 hours | What it usually means |
+|---|---|---|
+| ↑ arrow | rising 1 to 3 hPa | fair weather on the way |
+| ⇈ double chevron up | rising 3 hPa or more | clearing fast, often wind |
+| → arrow (dimmed) | less than 1 hPa either way | no change soon |
+| ↓ arrow | falling 1 to 3 hPa | clouds or rain on the way |
+| ⇊ double chevron down | falling 3 hPa or more | a storm or a big change coming |
+
 Pixel scenes, to leave running:
 
 - **Fish tank:** tap to feed, hold for night. Once a day a rare visitor.
