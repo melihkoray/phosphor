@@ -31,10 +31,17 @@ struct WeatherFace {
   bool day;
   String condition, humidity, wind;
   String days[3];
+  String time;  // top right corner, drawn over the sky picture
 };
 void RadioFaces_Draw(const RadioFaceData &face);
 void RadioFaces_Border();
 void WeatherFaces_Draw(const WeatherFace &face);
+// The pressure trend as an arrow in a 5 x 7 cell (a text glyph's size at the same p): up, down, steady, or a double
+// chevron for a fast change.
+void PressureArrow(int8_t trend, int x, int y, int p, uint16_t color);
+constexpr int PRESSURE_ARROW_W = 5;  // cells
+// The weather's town for the screen: the name before any ", region", cut to fit max_w at pitch p in the current font.
+String WeatherTown(int max_w, int p);
 void MachineLabel(const String &s, int x, int y, uint16_t color, bool shadow = false);
 void MachinePanel(int x, int y, int w, int h);
 void MachineShade(int x, int y, int w, int h);

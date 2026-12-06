@@ -65,13 +65,14 @@ class Touch349Board : public Board {
   int brightness() const override { return brightness_pct_; }
   void setDim(int pct) override;
   int dimLevel() const override { return dim_pct_; }
+  void pageTransition(PageFx fx) override;
   void setDisplayOn(bool on) override;
   int displayOn() const override { return display_on_ ? 1 : 0; }
   bool snapshot(uint8_t *out) override;
   bool ownsPages() const override { return true; }
   void tick(const DateTime &now) override { Gadget_Tick(now); }
   uint32_t frameIntervalMs() const override { return display_on_ ? Gadget_FrameMs(state.mode) : 0; }
-  String command(const String &name, const String &arg) override { return Gadget_Command(name, arg); }
+  String command(const String &name, const String &arg) override;
   const char *settingsPage() const override { return SETTINGS_PAGE; }
   String settingsText() override { return settings::text(); }
   bool applySettings(const String &body, String &err) override { return settings::apply(body, err); }
@@ -102,6 +103,8 @@ class Touch349Board : public Board {
   // Power off/on transitions (an old CRT: the picture squeezes into a line, the line into a dot).
   void collapse(const uint16_t *from);
   void unfold(const uint16_t *to);
+  // Page change: from the old picture (prev_) to the new one, in page_fx_.
+  void transition(const uint16_t *to);
   // The level overlay over a dimmed copy of the picture, into scratch_ (Touch349Ui.cpp).
   void drawLevelOverlay(const uint16_t *under);
   // Rotates a WIDTH x HEIGHT RGB565 image into the native panel and sends it.
@@ -124,6 +127,8 @@ class Touch349Board : public Board {
   uint16_t *canvas_ = nullptr;  // pages drawn on the board, PSRAM
   uint16_t *scratch_ = nullptr; // picture with the overlay on it, PSRAM
   uint16_t *anim_ = nullptr;    // transition frames, PSRAM
+  uint16_t *prev_ = nullptr;    // the page before a page change, for the slide, PSRAM
+  PageFx page_fx_ = PageFx::None;  // a transition waiting for the next picture
   const uint16_t *shown_ = nullptr;  // what the panel shows now (for /screen and the power-off transition)
   U8g2Canvas page_;
 
