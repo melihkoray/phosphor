@@ -12,7 +12,7 @@ static String weatherUrl()
   return "http://api.open-meteo.com/v1/forecast?latitude=" + String(settings::lat(), 4) +
          "&longitude=" + String(settings::lon(), 4) +
          "&current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code,is_day,pressure_msl"
-         "&hourly=pressure_msl&past_hours=3&forecast_hours=1"  // the pressure 3 hours ago, for the trend
+         "&hourly=pressure_msl&past_hours=4&forecast_hours=1"  // 4 hours ago to this hour: 3 hours ago lies between two
          "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4";
 }  // always °C and km/h: Weather_Get converts, so the screen can switch units without a new fetch
 #define REFRESH_MS (20 * 60 * 1000UL)
@@ -125,11 +125,21 @@ static bool fetch()
   if (numberAfter(body, cur, "\"is_day\":", v)) w.day = v > 0.5f;
   if (numberAfter(body, cur, "\"pressure_msl\":", v) && v > 800) {
     w.pressure = v;
-    // Trend: now against 3 hours ago. Under 1 hPa is steady; 3 hPa or more in 3 hours counts as a fast change.
-    String hours[4];
-    if (arrayAfter(body, "\"hourly\":{", "\"pressure_msl\":", hours, 4) > 0 && hours[0] != "null") {
-      float d = v - hours[0].toFloat();
-      w.trend = d >= 3 ? 2 : d >= 1 ? 1 : d <= -3 ? -2 : d <= -1 ? -1 : 0;
+    // Trend: now against exactly 3 hours ago. The hourly values run from 4 hours before this hour to this hour
+    // (H-4 .. H), and the current reading is at H:mm, so 3 hours ago is between the 2nd and 3rd value, mm/60 along.
+    // Bands as in marine forecasts: under 1.5 hPa in 3 hours is steady, 1.5 to 3.5 rising or falling, more is fast.
+    String hours[5], times[5];
+    const char *hourly = "\"hourly\":{";
+    int n = arrayAfter(body, hourly, "\"pressure_msl\":", hours, 5);
+    int nt = arrayAfter(body, hourly, "\"time\":", times, 5);
+    int c = body.indexOf(cur), ct = c < 0 ? -1 : body.indexOf("\"time\":\"", c);
+    String now_t = ct < 0 ? "" : body.substring(ct + 8, ct + 24);  // "2026-12-06T20:45"
+    if (n == 5 && nt == 5 && hours[1] != "null" && hours[2] != "null" && now_t.length() == 16 &&
+        times[4].startsWith(now_t.substring(0, 13))) {  // the last hourly value is this hour
+      float f = now_t.substring(14, 16).toInt() / 60.0f;
+      float ago = hours[1].toFloat() + (hours[2].toFloat() - hours[1].toFloat()) * f;
+      float d = v - ago;
+      w.trend = d >= 3.5f ? 2 : d >= 1.5f ? 1 : d <= -3.5f ? -2 : d <= -1.5f ? -1 : 0;
     }
   }
 
