@@ -21,6 +21,9 @@ struct Values {
   int focus = 25, short_b = 5, long_b = 15;
   int night = 0;  // night dim window, index into NIGHTS (0 = off)
   String hide;    // comma list of hidden page keys
+  String autos = "clock,radio,weather";  // comma list of the pages auto page turns through
+  int flip = 0;   // seconds between °C and °F, 0 = off
+  PageFx fx = PageFx::Roll;  // auto page transition
   RadioGroup groups[MAX_GROUPS];
   int n_groups = 0;
   RadioStation stations[MAX_STATIONS];
@@ -53,6 +56,16 @@ static String clean(String s, int max_len)
   return s;
 }
 
+static const char *fxKey(PageFx f)
+{
+  switch (f) {
+    case PageFx::Fade: return "fade";
+    case PageFx::SlideNext: return "slide";
+    case PageFx::None: return "off";
+    default: return "roll";
+  }
+}
+
 static String serialize(const Values &v)
 {
   String out;
@@ -65,6 +78,9 @@ static String serialize(const Values &v)
   out += String("unit=") + (v.fahr ? "f" : "c") + "\n";
   out += "night=" + String(v.night) + "\n";
   out += "hide=" + v.hide + "\n";
+  out += "auto=" + v.autos + "\n";
+  out += "flip=" + String(v.flip) + "\n";
+  out += String("fx=") + fxKey(v.fx) + "\n";
   out += "focus=" + String(v.focus) + "\n";
   out += "short=" + String(v.short_b) + "\n";
   out += "long=" + String(v.long_b) + "\n";
@@ -100,6 +116,16 @@ static bool parse(const String &body, Values &v, String &err)
       val.trim();
       val.toLowerCase();
       v.hide = clean(val, 120);
+    }
+    else if (k == "auto") {
+      val.trim();
+      val.toLowerCase();
+      v.autos = clean(val, 120);
+    }
+    else if (k == "flip") v.flip = constrain(val.toInt(), 0, MAX_FLIP_S);
+    else if (k == "fx") {
+      val.trim();
+      v.fx = val == "fade" ? PageFx::Fade : val == "slide" ? PageFx::SlideNext : val == "off" ? PageFx::None : PageFx::Roll;
     }
     else if (k == "focus") v.focus = val.toInt();
     else if (k == "short") v.short_b = val.toInt();
@@ -251,17 +277,22 @@ bool nightWindow(int mode, int &start_min, int &end_min)
 }
 String city() { return cur.city; }
 String hiddenPages() { return cur.hide; }
-bool pageHidden(const char *key)
+static bool listHas(const String &list, const char *key)
 {
   int n = strlen(key), i = 0;
-  while (i < (int)cur.hide.length()) {  // whole words of the comma list
-    int j = cur.hide.indexOf(',', i);
-    if (j < 0) j = cur.hide.length();
-    if (j - i == n && !strncmp(cur.hide.c_str() + i, key, n)) return true;
+  while (i < (int)list.length()) {  // whole words of the comma list
+    int j = list.indexOf(',', i);
+    if (j < 0) j = list.length();
+    if (j - i == n && !strncmp(list.c_str() + i, key, n)) return true;
     i = j + 1;
   }
   return false;
 }
+bool pageHidden(const char *key) { return listHas(cur.hide, key); }
+bool pageAuto(const char *key) { return listHas(cur.autos, key); }
+int unitFlipSec() { return cur.flip; }
+PageFx autoFx() { return cur.fx; }
+const char *autoFxKey() { return fxKey(cur.fx); }
 float lat() { return cur.lat; }
 float lon() { return cur.lon; }
 int focusMin() { return cur.focus; }

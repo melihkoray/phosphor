@@ -29,6 +29,10 @@ const char *Gadget_PageName(int i);  // in the language of the settings
 bool Gadget_PageCanHide(int i);
 bool Gadget_PageShown(int i);
 void Gadget_PageSetShown(int i, bool shown);  // saved in the settings file ("hide=")
+bool Gadget_PageCanAuto(int i);              // not the menus or the settings page
+bool Gadget_PageAuto(int i);                 // in the auto page list
+void Gadget_PageSetAuto(int i, bool on);     // saved in the settings file ("auto=")
+bool Gadget_PageIsRadio(int i);
 // A back button was pressed; true if the gadget used it (stopping a ringing alarm), then the board ignores it.
 bool Gadget_ButtonPressed();
 // HTTP /cmd: radio (station index | next | stop | toggle), vol (0..100), alarm (HH:MM | on | off), timer (start |

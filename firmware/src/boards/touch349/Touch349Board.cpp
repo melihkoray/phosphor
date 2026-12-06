@@ -55,7 +55,13 @@
 
 // The panel wants the high byte of each RGB565 pixel first.
 #define SWAP_BYTES true
-#define BRIGHTNESS_MIN_PCT 5  // below this the panel looks switched off
+#define BRIGHTNESS_MIN_PCT 5
+
+// Backlight (V1 and V2): the PWM is RC-filtered into the AP3032's FB pin, so it sets the LED current (active low).
+// Above about 155..175 of 256 there is no light at all (it varies by board), so the lit levels use duty BL_DUTY_DIMMEST..0.
+#define BL_PWM_FREQ_HZ (50 * 1000)
+#define BL_DUTY_DARK 256     // off
+#define BL_DUTY_DIMMEST 160  // dimmest level: this board still lights at 162 (measured), 2 steps of margin
 #define SWIPE_MIN_PX 50
 #define VSWIPE_MIN_PX 34
 #define LONG_PRESS_MS 700
@@ -92,6 +98,7 @@ void Touch349Board::begin()
   canvas_ = (uint16_t *)ps_calloc((size_t)WIDTH * HEIGHT, sizeof(uint16_t));
   scratch_ = (uint16_t *)ps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t));
   anim_ = (uint16_t *)ps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t));
+  prev_ = (uint16_t *)ps_malloc((size_t)WIDTH * HEIGHT * sizeof(uint16_t));  // no slide without it, nothing else
   for (auto &buf : dma_) {
     buf = (uint16_t *)heap_caps_malloc(NATIVE_W * CHUNK_ROWS * sizeof(uint16_t), MALLOC_CAP_DMA);
   }
@@ -263,7 +270,7 @@ void Touch349Board::initBacklight()
   timer.speed_mode = LEDC_LOW_SPEED_MODE;
   timer.duty_resolution = LEDC_TIMER_8_BIT;
   timer.timer_num = LEDC_TIMER_3;
-  timer.freq_hz = 50 * 1000;
+  timer.freq_hz = BL_PWM_FREQ_HZ;
   timer.clk_cfg = LEDC_USE_RC_FAST_CLK;
   ledc_timer_config(&timer);
 
@@ -277,15 +284,33 @@ void Touch349Board::initBacklight()
   prefs.begin("rlcd", true);
   brightness_pct_ = constrain(prefs.getUChar("bright", brightness_pct_), BRIGHTNESS_MIN_PCT, 100);
   prefs.end();
-  channel.duty = 256;  // dark (active low) until the first picture comes in with the power-on transition
+  channel.duty = BL_DUTY_DARK;  // dark until the first picture comes in with the power-on transition
   channel.hpoint = 0;
   ledc_channel_config(&channel);
 }
 
+// /cmd name=bl_duty arg=0..256: the raw backlight duty, to find where a board's light cuts out (any brightness change
+// puts the normal level back). Everything else is the gadget's.
+String Touch349Board::command(const String &name, const String &arg)
+{
+  if (name == "bl_duty") {
+    int d = constrain(arg.toInt(), 0, BL_DUTY_DARK);
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, d);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
+    return "duty " + String(d);
+  }
+  return Gadget_Command(name, arg);
+}
+
+// 0 = off; 1..100 = duty BL_DUTY_DIMMEST..0, squared so the steps look even.
 void Touch349Board::setDuty(int pct)
 {
-  // The backlight driver is active low (as in Waveshare's demo): full duty (256 of 8 bits) is dark, 0 is full light.
-  ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, (100 - constrain(pct, 0, 100)) * 256 / 100);
+  uint32_t duty = BL_DUTY_DARK;
+  if (pct > 0) {
+    const int p = min(pct, 100);
+    duty = BL_DUTY_DIMMEST - (BL_DUTY_DIMMEST * p * p + 5000) / 10000;
+  }
+  ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, duty);
   ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
 }
 
@@ -460,6 +485,58 @@ void Touch349Board::unfold(const uint16_t *to)
   }
 }
 
+#define SLIDE_FRAMES 9   // at ANIM_PUSH_MS: about 0.2 s, quick like the swipe it follows
+#define ROLL_FRAMES 14   // about 0.3 s
+#define FADE_FRAMES 14   // about 0.3 s
+
+static float easeInOutCubic(float t)
+{
+  return t < 0.5f ? 4 * t * t * t : 1 - powf(-2 * t + 2, 3) / 2;
+}
+
+void Touch349Board::pageTransition(PageFx fx)
+{
+  if (fx == PageFx::None || !prev_ || !anim_ || !shown_ || !display_on_ || unfold_next_) {
+    page_fx_ = PageFx::None;
+    return;
+  }
+  memcpy(prev_, shown_, frameBytes());  // shown_ is the canvas the next page draws over: keep the old one
+  page_fx_ = fx;
+}
+
+// Slide: both pages side by side, moving together. Roll: the new page comes down from the top and pushes the old one
+// out at the bottom. Fade: the old page melts into the new one.
+void Touch349Board::transition(const uint16_t *to)
+{
+  const PageFx fx = page_fx_;
+  const int frames = fx == PageFx::Roll ? ROLL_FRAMES : fx == PageFx::Fade ? FADE_FRAMES : SLIDE_FRAMES;
+  for (int f = 1; f < frames; f++) {
+    float e = easeInOutCubic((float)f / frames);
+    if (fx == PageFx::Fade) {
+      int w = (int)lroundf(256 * e);
+      for (int i = 0; i < WIDTH * HEIGHT; i++) anim_[i] = mix565(prev_[i], to[i], w);
+    } else if (fx == PageFx::Roll) {
+      int off = (int)lroundf(HEIGHT * e);  // rows of the new page showing, at the top
+      memcpy(anim_, to + (HEIGHT - off) * WIDTH, off * WIDTH * sizeof(uint16_t));
+      memcpy(anim_ + off * WIDTH, prev_, (HEIGHT - off) * WIDTH * sizeof(uint16_t));
+    } else {
+      int off = (int)lroundf(WIDTH * e);
+      for (int y = 0; y < HEIGHT; y++) {
+        uint16_t *row = anim_ + y * WIDTH;
+        const uint16_t *a = prev_ + y * WIDTH, *b = to + y * WIDTH;
+        if (fx == PageFx::SlideNext) {  // everything moves left
+          memcpy(row, a + off, (WIDTH - off) * sizeof(uint16_t));
+          memcpy(row + WIDTH - off, b, off * sizeof(uint16_t));
+        } else {                        // everything moves right
+          memcpy(row, b + WIDTH - off, off * sizeof(uint16_t));
+          memcpy(row + off, a, (WIDTH - off) * sizeof(uint16_t));
+        }
+      }
+    }
+    pushAnim(anim_);
+  }
+}
+
 void Touch349Board::show(const uint16_t *landscape)
 {
   if (!landscape) {
@@ -471,13 +548,17 @@ void Touch349Board::show(const uint16_t *landscape)
     out = scratch_;
   }
   if (!display_on_) {
+    page_fx_ = PageFx::None;
     return;
   }
   if (unfold_next_ && anim_) {
     unfold(out);
   } else if (unfold_next_) {
     setDuty(lightPct());
+  } else if (page_fx_ != PageFx::None) {
+    transition(out);
   }
+  page_fx_ = PageFx::None;
   unfold_next_ = false;
   push(out);
   shown_ = out;
