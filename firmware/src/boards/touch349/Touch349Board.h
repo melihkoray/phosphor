@@ -71,7 +71,7 @@ class Touch349Board : public Board {
   bool ownsPages() const override { return true; }
   void tick(const DateTime &now) override { Gadget_Tick(now); }
   uint32_t frameIntervalMs() const override { return display_on_ ? Gadget_FrameMs(state.mode) : 0; }
-  String command(const String &name, const String &arg) override { return Gadget_Command(name, arg); }
+  String command(const String &name, const String &arg) override;
   const char *settingsPage() const override { return SETTINGS_PAGE; }
   String settingsText() override { return settings::text(); }
   bool applySettings(const String &body, String &err) override { return settings::apply(body, err); }
