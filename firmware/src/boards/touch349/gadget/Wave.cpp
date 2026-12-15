@@ -17,16 +17,18 @@ static constexpr int NC = 160;                // height-field columns
 static constexpr float COLW = FW / (float)NC; // 4 px per column
 static constexpr float LEVEL = 108.0f;         // surface y with the board upright (about half full)
 
-static float dd[NC], vv[NC];  // displacement from the level surface, velocity (for the renderer)
+// The arrays below live in one PSRAM block (WaveMem, allocated on the first draw): kept in internal RAM they held about
+// 15 KB that the radio's HTTPS streams and TLS need, even when this page was never shown.
+static float *dd, *vv;  // displacement from the level surface, velocity (for the renderer)
 static float slope = 0;  // kept 0: the shallow-water model carries the tilt itself
 static uint32_t frame_no = 0;
 static bool inited = false;
 
 // Per-pixel surface, rebuilt every frame
-static float sy[FW];       // surface y
-static int16_t sI[FW];     // floor(sy)
-static uint8_t sF[FW];     // fraction of sy, 0..255
-static uint8_t thick[FW];  // foam band thickness (px), grows on steep or fast water
+static float *sy;       // surface y
+static int16_t *sI;     // floor(sy)
+static uint8_t *sF;     // fraction of sy, 0..255
+static uint8_t *thick;  // foam band thickness (px), grows on steep or fast water
 
 // Ship
 static float ship_x = 320, ship_vx = 0, ship_y = LEVEL, ship_ang = 0;
@@ -41,8 +43,8 @@ struct Bub {
   uint8_t r;
 };
 static constexpr int NF = 64, NB = 14;
-static Foam foam[NF];
-static Bub bubs[NB];
+static Foam *foam;
+static Bub *bubs;
 
 static float frand() { return (esp_random() & 0xffff) / 65535.0f; }
 static inline int cl255(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
@@ -63,7 +65,7 @@ static float eqAt(float x) { return LEVEL + slope * (x - FW / 2); }
 // to the low side; it hits the wall, climbs, and bounces back, several times, until friction settles it level.
 static constexpr float BOTTOM = FH;           // the liquid reaches the bottom edge
 static constexpr float H0 = BOTTOM - LEVEL;   // depth at rest
-static float hh[NC], uu[NC + 1], flux[NC + 1];
+static float *hh, *uu, *flux;  // NC, NC + 1, NC + 1
 
 static void depress(float centre, float amount, float width)
 {
@@ -274,7 +276,7 @@ static void buildShip()
 // Pixel version, palette indices, waterline at row 17, pivot (37,17), same liner at half the size
 static constexpr int PSW = 75, PSH = 21;
 static constexpr float PPIV_X = 37, PPIV_Y = 17;
-static uint8_t pship[PSH][PSW];
+static uint8_t (*pship)[PSW];  // PSH rows
 
 static void prect(int x0, int y0, int x1, int y1, uint8_t c)
 {
@@ -285,7 +287,7 @@ static void prect(int x0, int y0, int x1, int y1, uint8_t c)
 
 static void buildPixelShip()
 {
-  memset(pship, px::CLR, sizeof(pship));
+  memset(pship, px::CLR, PSH * PSW);
   for (int y = 10; y <= 20; y++) {  // hull
     int xl = y < 15 ? 2 : 3 + (y - 15), xr = 73 - (y - 10) / 4;
     for (int x = xl; x <= xr; x++) {
@@ -312,15 +314,16 @@ static void buildPixelShip()
 // Realistic render tables
 // ---------------------------------------------------------------------------------------------------------------
 
-static uint8_t wR[FH], wG[FH], wB[FH];   // liquid color by depth below the surface
-static uint8_t fadeD[FH];                // light shaft strength by depth
-static uint8_t depthQ[FH];               // depth below the surface in 1/16 shade, 0..127, for the machine renderers
-static uint8_t oR[FH], oG[FH], oB[FH];   // oil color by row
-static uint8_t eAdd[FW];                 // box edge reflections in the oil
-static uint8_t glare[FW + FH / 3 + 8];   // diagonal glass glare, indexed by x + y/3
-static uint8_t glareY[FH];
-static uint8_t noise256[256];
-static uint8_t shaft[FW + FH * 2 / 5 + 8];  // light shafts, rebuilt each frame, indexed by x + 2y/5
+static constexpr int GLARE_N = FW + FH / 3 + 8, SHAFT_N = FW + FH * 2 / 5 + 8;
+static uint8_t *wR, *wG, *wB;  // liquid color by depth below the surface (FH each, like the other tables by row)
+static uint8_t *fadeD;         // light shaft strength by depth
+static uint8_t *depthQ;        // depth below the surface in 1/16 shade, 0..127, for the machine renderers
+static uint8_t *oR, *oG, *oB;  // oil color by row
+static uint8_t *eAdd;          // box edge reflections in the oil (FW)
+static uint8_t *glare;         // diagonal glass glare, indexed by x + y/3 (GLARE_N)
+static uint8_t *glareY;
+static uint8_t *noise256;      // 256
+static uint8_t *shaft;         // light shafts, rebuilt each frame, indexed by x + 2y/5 (SHAFT_N)
 static const uint8_t BAYER[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 
 static void buildTables()
@@ -354,7 +357,7 @@ static void buildTables()
               24 * expf(-(r - 6) * (r - 6) / 3.0f) + 9 * expf(-(r - 14) * (r - 14) / 8.0f) + 6 * expf(-r / 30.0f);
     eAdd[x] = (uint8_t)constrain(e, 0.0f, 60.0f);
   }
-  for (int k = 0; k < (int)sizeof(glare); k++) {
+  for (int k = 0; k < GLARE_N; k++) {
     float g = 9 * expf(-(k - 150) * (k - 150) / 500.0f) + 5 * expf(-(k - 176) * (k - 176) / 36.0f) +
               7 * expf(-(k - 470) * (k - 470) / 700.0f) + 3 * expf(-(k - 500) * (k - 500) / 30.0f);
     glare[k] = (uint8_t)constrain(g, 0.0f, 40.0f);
@@ -369,7 +372,7 @@ static void buildTables()
 static void buildShafts()
 {
   float t = frame_no * 0.05f;
-  for (int k = 0; k < (int)sizeof(shaft); k++) {
+  for (int k = 0; k < SHAFT_N; k++) {
     float p = sinf(k * 0.052f + t * 0.45f) * sinf(k * 0.019f - t * 0.28f);
     float v = (p - 0.15f) / 0.85f;
     shaft[k] = v > 0 ? (uint8_t)(v * 38) : 0;
@@ -788,8 +791,41 @@ static bool drawMachine(const char *corner_text, int m)
 
 // ---------------------------------------------------------------------------------------------------------------
 
-static void waveInit()
+struct WaveMem {
+  float dd[NC], vv[NC], hh[NC], uu[NC + 1], flux[NC + 1];
+  float sy[FW];
+  int16_t sI[FW];
+  uint8_t sF[FW], thick[FW];
+  Foam foam[NF];
+  Bub bubs[NB];
+  uint8_t pship[PSH][PSW];
+  uint8_t wR[FH], wG[FH], wB[FH], fadeD[FH], depthQ[FH], oR[FH], oG[FH], oB[FH], glareY[FH];
+  uint8_t eAdd[FW], glare[GLARE_N], noise256[256], shaft[SHAFT_N];
+};
+
+// One zeroed PSRAM block for the arrays above; false (and nothing changed) when PSRAM is out.
+static bool waveAlloc()
 {
+  WaveMem *m = (WaveMem *)heap_caps_calloc(1, sizeof(WaveMem), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (!m) {
+    static bool told = false;
+    if (!told) Serial.println("wave: out of memory");
+    told = true;
+    return false;
+  }
+  dd = m->dd, vv = m->vv, hh = m->hh, uu = m->uu, flux = m->flux;
+  sy = m->sy, sI = m->sI, sF = m->sF, thick = m->thick;
+  foam = m->foam, bubs = m->bubs, pship = m->pship;
+  wR = m->wR, wG = m->wG, wB = m->wB, fadeD = m->fadeD, depthQ = m->depthQ;
+  oR = m->oR, oG = m->oG, oB = m->oB, glareY = m->glareY;
+  eAdd = m->eAdd, glare = m->glare, noise256 = m->noise256, shaft = m->shaft;
+  return true;
+}
+
+// Once, on the first draw; false when there was no memory (the page then stays as it was, and tries again next frame).
+static bool waveInit()
+{
+  if (!waveAlloc()) return false;
   inited = true;
   buildTables();
   buildShip();
@@ -807,9 +843,8 @@ static void waveInit()
     bubs[i].ph = frand() * 6.28f;
     bubs[i].r = 1 + (esp_random() % 3);
   }
-  memset(dd, 0, sizeof(dd));
-  memset(vv, 0, sizeof(vv));
-  buildSurface();
+  buildSurface();  // dd and vv start at zero: the block is calloc'd
+  return true;
 }
 
 static void updateShip()
@@ -990,7 +1025,7 @@ static void extrasDraw()
 
 void Wave_Draw(const char *corner_text)
 {
-  if (!inited) waveInit();
+  if (!inited && !waveInit()) return;
   frame_no++;
   updateTank();
   buildSurface();

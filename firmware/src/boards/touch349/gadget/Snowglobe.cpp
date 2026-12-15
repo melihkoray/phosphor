@@ -21,7 +21,7 @@ struct Flake {
   float x, y, vx, vy;
   uint8_t state;  // 0 = not yet falling, 1 = falling, 2 = settled
 };
-static Flake flakes[FLAKES];
+static Flake *flakes = nullptr;  // FLAKES, in PSRAM with the picture (about 8 KB that internal RAM needs more)
 static int spawned = 0;
 
 static float frand() { return (esp_random() & 0xffff) / 65535.0f; }
@@ -95,10 +95,26 @@ static void paintLight(bool on)
     }
 }
 
+// Two W x H layers and n flakes in PSRAM; all or none (out of memory: the page then draws nothing rather than writing
+// to null).
+static bool allocLayers(uint8_t *&a, uint8_t *&b, Flake *&f, int n)
+{
+  a = (uint8_t *)ps_malloc(W * H);
+  b = (uint8_t *)ps_malloc(W * H);
+  f = (Flake *)heap_caps_calloc(n, sizeof(Flake), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (a && b && f) return true;
+  free(a);
+  free(b);
+  free(f);
+  a = b = nullptr;
+  f = nullptr;
+  Serial.println("snow: out of memory");
+  return false;
+}
+
 static void build()
 {
-  scene = (uint8_t *)ps_malloc(W * H);
-  solid = (uint8_t *)ps_malloc(W * H);
+  if (!allocLayers(scene, solid, flakes, FLAKES)) return;
   memset(solid, 0, W * H);
   t_scene = scene;
   t_solid = solid;
@@ -154,7 +170,9 @@ void Snowglobe_Stir(float strength)
     globeStir(strength);
     return;
   }
-  for (auto &f : flakes) {
+  if (!flakes) return;  // the cabin is not built yet (or shows the theme's painted picture)
+  for (int i = 0; i < FLAKES; i++) {
+    Flake &f = flakes[i];
     if (f.state != 2 || frand() > strength) continue;
     f.state = 1;
     float a = frand() * 2 * PI, v = (6 + frand() * 22) * strength;
@@ -451,7 +469,7 @@ static constexpr int TABLE = 80;
 static constexpr int GFLAKES = 170;
 
 static uint8_t *gscene = nullptr, *gsolid = nullptr;
-static Flake gfl[GFLAKES];
+static Flake *gfl = nullptr;  // GFLAKES, in PSRAM with the globe's layers
 static float spin = 0;  // the swirl of the water, + or - for its direction
 static bool globe_ready = false, shake_pending = false;
 static int mini_base = 0;  // the diorama cabin's ground line
@@ -560,8 +578,7 @@ static bool inDome(int x, int y)
 
 static void buildGlobe()
 {
-  gscene = (uint8_t *)ps_malloc(W * H);
-  gsolid = (uint8_t *)ps_malloc(W * H);
+  if (!allocLayers(gscene, gsolid, gfl, GFLAKES)) return;
   t_scene = gscene;
   t_solid = gsolid;
   memset(gscene, NIGHT, W * H);
@@ -631,7 +648,8 @@ static void globeStir(float s)
   if (!globe_ready) return;
   float dir = fabsf(spin) < 0.2f ? ((esp_random() & 1) ? 1.0f : -1.0f) : (spin > 0 ? 1.0f : -1.0f);
   spin = dir * min(2.0f, max(fabsf(spin), 0.6f + s));
-  for (auto &f : gfl) {
+  for (int i = 0; i < GFLAKES; i++) {
+    Flake &f = gfl[i];
     if (f.state == 2) {
       if (frand() > s) continue;
       gsolid[(int)f.y * W + (int)f.x] = 0;
@@ -645,7 +663,8 @@ static void globeStir(float s)
 
 static void globeInit()
 {
-  for (auto &f : gfl) {
+  for (int i = 0; i < GFLAKES; i++) {
+    Flake &f = gfl[i];
     int x, y;
     do {
       x = GCX - GR + esp_random() % (2 * GR);
@@ -675,7 +694,8 @@ static void globeUpdate()
   }
   spin *= 0.985f;
   float swirl = fabsf(spin);
-  for (auto &f : gfl) {
+  for (int i = 0; i < GFLAKES; i++) {
+    Flake &f = gfl[i];
     int x = (int)f.x, y = (int)f.y;
     if (f.state == 2) {
       if (!gblocked(x + sx, y + sy)) {  // what held it is gone (the globe turned)
@@ -747,6 +767,7 @@ static void holidayGlobe()
 static void drawGlobe(const char *corner_text)
 {
   if (!gscene) buildGlobe();
+  if (!gscene) return;
   if (!globe_ready) globeInit();
   if (shake_pending) {
     shake_pending = false;
@@ -759,7 +780,7 @@ static void drawGlobe(const char *corner_text)
   bool holidays = SettingsUi_Holidays();
   drawRoom(holidays);
   if (holidays) holidayGlobe();
-  for (const auto &f : gfl) set((int)f.x, (int)f.y, N6);
+  for (int i = 0; i < GFLAKES; i++) set((int)gfl[i].x, (int)gfl[i].y, N6);
   glassShine();
   present();
   if (corner_text && *corner_text) {
@@ -799,6 +820,7 @@ void Snowglobe_Draw(const char *corner_text)
   snow_retro = false;
   deer_ground = -1;
   if (!scene) build();
+  if (!scene) return;
   t_scene = scene;
   t_solid = solid;
   frame_no++;
