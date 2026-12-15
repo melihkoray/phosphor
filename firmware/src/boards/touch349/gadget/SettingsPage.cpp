@@ -87,7 +87,7 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
     <h2 id="t-disp">Display</h2>
     <div class="row" style="flex-wrap:wrap;gap:18px">
       <div class="shrink"><label id="t-lang">Language</label>
-        <div class="seg" id="lang"><button data-v="en">English</button><button data-v="tr">Türkçe</button></div></div>
+        <div class="seg" id="lang"><button data-v="en">English</button><button data-v="tr">Türkçe</button><button data-v="it">Italiano</button></div></div>
       <div class="shrink"><label id="t-clock">Clock</label>
         <div class="seg" id="h24"><button data-v="1">24 h</button><button data-v="0">12 h</button></div></div>
       <div class="shrink"><label id="t-unit">Temperature</label>
@@ -158,6 +158,13 @@ const TR = {
   't-radio-hint': 'Her grup radyo ekranında bir buton (en çok 7). Aynı butona tekrar dokununca gruptaki sonraki istasyona geçer.',
   't-st-name': 'Ad (16 harf)', 't-into': 'Eklenecek grup', 't-codec': 'Cihaz sadece MP3 ve AAC yayınları çalar. ? işaretli istasyonlar biçimini bildirmiyor: önce deneyin.'
 };
+const IT = {
+  't-title': 'Impostazioni', 't-sub': 'Le modifiche valgono sul dispositivo appena premi Salva.', 't-loc': 'Posizione', 't-now': 'Meteo e ora per',
+  't-disp': 'Schermo', 't-lang': 'Lingua', 't-clock': 'Orologio', 't-unit': 'Temperatura', 't-night': 'Notturno (schermo al 15%)', 't-pages': 'Pagine', 't-pages-hint': 'Le pagine che scorri sul dispositivo. Togli la spunta a quelle che non vuoi; l’orologio e questa pagina di impostazioni restano sempre.', 't-pomo': 'Timer focus (minuti)', 't-focus': 'Focus',
+  't-short': 'Pausa breve', 't-long': 'Pausa lunga', 't-radio': 'Radio',
+  't-radio-hint': 'Ogni gruppo è un pulsante nella schermata radio (fino a 7). Toccando di nuovo un pulsante passi alla stazione successiva del gruppo.',
+  't-st-name': 'Nome (16 lettere)', 't-into': 'Aggiungi al gruppo', 't-codec': 'Il dispositivo riproduce solo stream MP3 e AAC. Le stazioni con ? non dichiarano il formato: provale prima.'
+};
 const EN = {};
 document.querySelectorAll('[id^="t-"]').forEach(e => EN[e.id] = e.textContent);
 const W = {
@@ -166,9 +173,12 @@ const W = {
         exp: 'Export list', imp: 'Import list', modeS: 'Search', modeU: 'Stream URL', loading: 'Searching…', unsaved: 'Not saved yet', try: 'test first' },
   tr: { search: 'Ara', city: 'Şehir ara', st: 'İstasyon adı, tür ya da ülke', save: 'Kaydet', saved: 'Kaydedildi. Cihaz güncellendi.',
         add: 'Ekle', test: '▶ Dene', group: '+ Grup', del: 'Sil', none: 'Henüz istasyon yok', found0: 'Bulunamadı', testing: 'Cihazda çalıyor…',
-        exp: 'Listeyi dışa aktar', imp: 'Listeyi içe aktar', modeS: 'Ara', modeU: 'Yayın adresi', loading: 'Aranıyor…', unsaved: 'Henüz kaydedilmedi', try: 'önce dene' }
+        exp: 'Listeyi dışa aktar', imp: 'Listeyi içe aktar', modeS: 'Ara', modeU: 'Yayın adresi', loading: 'Aranıyor…', unsaved: 'Henüz kaydedilmedi', try: 'önce dene' },
+  it: { search: 'Cerca', city: 'Cerca una città', st: 'Nome stazione, genere o paese', save: 'Salva', saved: 'Salvato. Il dispositivo è aggiornato.',
+        add: 'Aggiungi', test: '▶ Prova', group: '+ Gruppo', del: 'Elimina', none: 'Ancora nessuna stazione', found0: 'Nessun risultato', testing: 'In riproduzione sul dispositivo…',
+        exp: 'Esporta lista', imp: 'Importa lista', modeS: 'Cerca', modeU: 'URL dello stream', loading: 'Ricerca…', unsaved: 'Non ancora salvato', try: 'provala prima' }
 };
-const w = k => W[S.lang][k];
+const w = k => (W[S.lang] || W.en)[k];
 
 function parse(text) {
   const s = { groups: [], stations: [] };
@@ -198,7 +208,7 @@ function seg(id, val, onPick) {
   });
 }
 function texts() {
-  const T = S.lang === 'tr' ? TR : EN;
+  const T = S.lang === 'tr' ? TR : S.lang === 'it' ? IT : EN;
   for (const id in T) { const e = document.getElementById(id); if (e) e.textContent = T[id]; }
   document.documentElement.lang = S.lang;
   $('#city-go').textContent = $('#st-go').textContent = w('search');
@@ -243,14 +253,15 @@ function render() {
   $('#add-group').disabled = S.groups.length >= 7;
   fillGroupSelect();
 }
-const PAGES = [['clock', 'Clock', 'Saat', 1], ['radio', 'Radio', 'Radyo'], ['weather', 'Weather', 'Hava durumu'], ['timer', 'Timer', 'Sayaç'],
-  ['study', 'Focus', 'Odak'], ['hourglass', 'Hourglass', 'Kum saati'], ['aquarium', 'Fish tank', 'Akvaryum'], ['snow', 'Snow', 'Kar'],
-  ['fire', 'Fireplace', 'Şömine'], ['sea', 'Lighthouse', 'Fener'], ['wave', 'Ship', 'Gemi'], ['lava', 'Lava lamp', 'Lav lambası'],
-  ['tools', 'Tools', 'Araçlar'], ['play', 'Play', 'Oyun'], ['settings', 'Settings', 'Ayarlar', 1]];
+const PAGES = [['clock', 'Clock', 'Saat', 'Orologio', 1], ['radio', 'Radio', 'Radyo', 'Radio'], ['weather', 'Weather', 'Hava durumu', 'Meteo'],
+  ['timer', 'Timer', 'Sayaç', 'Timer'], ['study', 'Focus', 'Odak', 'Focus'], ['hourglass', 'Hourglass', 'Kum saati', 'Clessidra'],
+  ['aquarium', 'Fish tank', 'Akvaryum', 'Acquario'], ['snow', 'Snow', 'Kar', 'Neve'], ['fire', 'Fireplace', 'Şömine', 'Camino'],
+  ['sea', 'Lighthouse', 'Fener', 'Faro'], ['wave', 'Ship', 'Gemi', 'Nave'], ['lava', 'Lava lamp', 'Lav lambası', 'Lampada lava'],
+  ['tools', 'Tools', 'Araçlar', 'Strumenti'], ['play', 'Play', 'Oyun', 'Giochi'], ['settings', 'Settings', 'Ayarlar', 'Impostazioni', 1]];
 function renderPages() {
   const hidden = new Set((S.hide || '').split(',').filter(Boolean)), box = $('#pages');
   box.innerHTML = '';
-  PAGES.forEach(([key, en, tr, locked]) => {
+  PAGES.forEach(([key, en, tr, it, locked]) => {
     const l = document.createElement('label'), c = document.createElement('input');
     c.type = 'checkbox'; c.checked = locked || !hidden.has(key); c.disabled = !!locked;
     l.className = c.checked ? '' : 'off';
@@ -259,7 +270,7 @@ function renderPages() {
       S.hide = PAGES.filter(p => hidden.has(p[0])).map(p => p[0]).join(',');
       l.className = c.checked ? '' : 'off'; dirty();
     };
-    l.append(c, S.lang === 'tr' ? tr : en);
+    l.append(c, S.lang === 'tr' ? tr : S.lang === 'it' ? it : en);
     box.appendChild(l);
   });
 }

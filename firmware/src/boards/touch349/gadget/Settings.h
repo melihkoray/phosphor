@@ -8,7 +8,7 @@
 //   city=Lisbon
 //   lat=38.7167
 //   lon=-9.1333
-//   lang=tr                 tr | en
+//   lang=it                 en | tr | it
 //   h24=1                   24-hour clock
 //   unit=c                  c | f, temperatures (and wind in mph with f)
 //   focus=25  short=5  long=15   pomodoro minutes
@@ -39,7 +39,11 @@ String text();                               // all settings in the file format
 bool apply(const String &body, String &err); // parse, check, save, take effect
 uint32_t version();                          // goes up on every apply (weather refetches, radio reloads)
 
-bool tr();  // Turkish texts on screen, else English
+// Language of the texts on screen (and of the settings page).
+enum class Lang : uint8_t { EN, TR, IT };
+constexpr int LANG_COUNT = 3;
+Lang lang();
+const char *langCode(Lang l);  // "en", "tr", "it"
 bool h24();
 bool fahrenheit();
 // Night dim: 0 = off, 1 = 22:00-07:00, 2 = 23:00-07:00, 3 = 00:00-08:00. The screen goes down to NIGHT_DIM_PCT.
@@ -71,5 +75,14 @@ void tick();  // main loop: applies a new time zone
 // The /settings page (SettingsPage.cpp).
 extern const char SETTINGS_PAGE[];
 
-// Pick the text for the current language.
-inline const char *L(const char *en, const char *tr) { return settings::tr() ? tr : en; }
+// Pick the text (or any value: a table, a String) for the current language.
+template <typename T>
+inline const T &L(const T &en, const T &tr, const T &it)
+{
+  switch (settings::lang()) {
+    case settings::Lang::TR: return tr;
+    case settings::Lang::IT: return it;
+    default: return en;
+  }
+}
+inline const char *L(const char *en, const char *tr, const char *it) { return L<const char *>(en, tr, it); }
