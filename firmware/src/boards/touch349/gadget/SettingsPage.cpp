@@ -107,6 +107,9 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
     <label id="t-days">Days it rings on</label>
     <div class="seg" id="days" role="group" aria-labelledby="t-days"></div>
     <p class="hint" id="t-days-hint">Pick none to leave it to the bell on the clock: every day, weekdays, one time or off. With days picked, the bell has a step for them too. The time and on/off are set on the clock.</p>
+    <div class="row" style="margin-top:12px"><div class="shrink"><label id="t-alsound">Alarm sound</label>
+      <div class="seg" id="alsound"><button data-v="radio" id="t-alsound-radio">Radio</button><button data-v="card" id="t-alsound-card">Music card</button></div></div></div>
+    <p class="hint" id="t-alsound-hint">Music card: the track on the Music page. Without a card the alarm plays the radio.</p>
   </section>
 
   <section>
@@ -168,6 +171,8 @@ const TR = {
   't-disp': 'Ekran', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece kısma (ekran %15)', 't-saver': 'Pil tasarrufu (az ışık, yavaş sahneler)', 't-saver-low': '%20 altında', 't-saver-on': 'Açık', 't-saver-off': 'Kapalı',
   't-alarm': 'Alarm', 't-days': 'Çaldığı günler', 't-days-hint': 'Hiçbirini seçmezsen saatteki zil belirler: her gün, hafta içi, tek sefer ya da kapalı. Gün seçersen zilde onlar için de bir adım olur. Saati ve aç/kapa saat sayfasında.',
   't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
+  't-alsound': 'Alarm sesi', 't-alsound-radio': 'Radyo', 't-alsound-card': 'Müzik kartı',
+  't-alsound-hint': 'Müzik kartı: Müzik sayfasındaki şarkı. Kart yoksa alarm radyoyu çalar.',
   't-short': 'Kısa mola', 't-long': 'Uzun mola', 't-radio': 'Radyo',
   't-radio-hint': 'Her grup radyo ekranında bir buton (en çok 7). Aynı butona tekrar dokununca gruptaki sonraki istasyona geçer.',
   't-st-name': 'Ad (16 harf)', 't-into': 'Eklenecek grup', 't-codec': 'Cihaz sadece MP3 ve AAC yayınları çalar. ? işaretli istasyonlar biçimini bildirmiyor: önce deneyin.'
@@ -196,7 +201,7 @@ function parse(text) {
   return s;
 }
 function serialize() {
-  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsaver=${S.saver || 0}\ndays=${S.days || ''}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
+  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsaver=${S.saver || 0}\ndays=${S.days || ''}\nalarm_sound=${S.alarm_sound || 'radio'}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
   S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
   S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
   return t;
@@ -226,6 +231,7 @@ function render() {
   seg('lang', S.lang, v => { S.lang = v; render(); dirty(); });
   seg('h24', String(S.h24), v => { S.h24 = v; render(); dirty(); });
   seg('unit', S.unit || 'c', v => { S.unit = v; render(); dirty(); });
+  seg('alsound', S.alarm_sound || 'radio', v => { S.alarm_sound = v; render(); dirty(); });
   seg('night', String(S.night || '0'), v => { S.night = v; render(); dirty(); });
   seg('saver', String(S.saver || '0'), v => { S.saver = v; render(); dirty(); });
   renderDays();
@@ -259,7 +265,7 @@ function render() {
   $('#add-group').disabled = S.groups.length >= 7;
   fillGroupSelect();
 }
-const PAGES = [['clock', 'Clock', 'Saat', 1], ['radio', 'Radio', 'Radyo'], ['weather', 'Weather', 'Hava durumu'], ['timer', 'Timer', 'Sayaç'],
+const PAGES = [['clock', 'Clock', 'Saat', 1], ['radio', 'Radio', 'Radyo'], ['music', 'Music', 'Müzik'], ['weather', 'Weather', 'Hava durumu'], ['timer', 'Timer', 'Sayaç'],
   ['study', 'Focus', 'Odak'], ['move', 'Move', 'Hareket'], ['hourglass', 'Hourglass', 'Kum saati'], ['aquarium', 'Fish tank', 'Akvaryum'], ['snow', 'Snow', 'Kar'],
   ['fire', 'Fireplace', 'Şömine'], ['sea', 'Lighthouse', 'Fener'], ['wave', 'Ship', 'Gemi'], ['lava', 'Lava lamp', 'Lav lambası'],
   ['tools', 'Tools', 'Araçlar'], ['play', 'Play', 'Oyun'], ['settings', 'Settings', 'Ayarlar', 1]];

@@ -21,7 +21,7 @@ using namespace vfd;
 // Items and texts
 // ---------------------------------------------------------------------------------------------------------------------
 
-enum Item : uint8_t { THEME, CLOCK, UNITS, LANG, BRIGHT, CITY, CYCLE, HOLIDAYS, NIGHT, SAVER, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
+enum Item : uint8_t { THEME, CLOCK, UNITS, LANG, BRIGHT, CITY, CYCLE, HOLIDAYS, NIGHT, SAVER, ALARMSND, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
 
 struct ItemText {
   const char *en, *tr;            // in the list
@@ -39,6 +39,7 @@ static const ItemText ITEMS[ITEM_COUNT] = {
   { "HOLIDAYS", "YILBAŞI", "WINTER LIGHTS ON THE SNOW PAGE", "KAR SAYFASINDA YILBAŞI IŞIKLARI" },
   { "NIGHT DIM", "GECE KISMA", "SCREEN DIMS AT NIGHT", "EKRAN GECE KISILIR" },
   { "BATTERY", "PİL", "SAVER: LESS LIGHT, SLOWER SCENES", "TASARRUF: AZ IŞIK, YAVAŞ SAHNE" },
+  { "ALARM SOUND", "ALARM SESİ", "WHAT THE ALARM WAKES YOU WITH", "ALARM NEYLE UYANDIRSIN" },
   { "PAGES", "SAYFALAR", "TAP THE NAME: SHOW OR HIDE", "İSME DOKUN: GÖSTER YA DA GİZLE" },
   { "HELP", "YARDIM", nullptr, nullptr },
   { "WI-FI", "WI-FI", nullptr, nullptr },
@@ -61,6 +62,9 @@ static const HelpPage HELP_PAGES[] = {
   { "RADIO", "RADYO",
     { "TAP: PLAY / STOP", "GENRE KEY: PLAY, AGAIN: NEXT", "HOLD THE EQUALIZER: NEW LOOK", "HOLD THE DANCERS: CHANGE" },
     { "DOKUN: ÇAL / DURDUR", "TÜR: ÇAL, TEKRAR: SONRAKİ", "EKOLAYZIRA BASILI TUT: DEĞİŞ", "DANSÇILARA BASILI TUT: DEĞİŞ" } },
+  { "MUSIC", "MÜZİK",
+    { "TAP: PLAY / PAUSE", "KEYS: PREV PLAY NEXT SHUF", "HOLD THE TITLE: READ THE CARD", "FAT32 CARD, MUSIC IN /MUSIC" },
+    { "DOKUN: ÇAL / DURAKLAT", "TUŞLAR: GERİ ÇAL İLERİ KARIŞ", "BAŞLIĞA BASILI TUT: KARTI OKU", "FAT32 KART, MÜZİK /MUSIC İÇİNDE" } },
   { "TIMERS", "SAYAÇLAR",
     { "TAP: START / PAUSE", "HOLD: RESET", "TIMER KEYS: ADD MINUTES", "HOURGLASS: TILT TO POUR" },
     { "DOKUN: BAŞLAT / DURAKLAT", "BASILI TUT: SIFIRLA", "SAYAÇ TUŞLARI: DAKİKA EKLE", "KUM SAATİ: EĞ, KUM AKSIN" } },
@@ -334,6 +338,7 @@ static void change(int dir)
     case HOLIDAYS: SettingsUi_SetHolidays((xmasMode() + dir + 3) % 3); break;
     case NIGHT: apply((String("night=") + (settings::nightMode() + dir + settings::NIGHT_MODES) % settings::NIGHT_MODES + "\n").c_str()); break;
     case SAVER: apply((String("saver=") + ((int)settings::saver() + dir + settings::SAVER_MODES) % settings::SAVER_MODES + "\n").c_str()); break;
+    case ALARMSND: apply(settings::alarmCard() ? "alarm_sound=radio\n" : "alarm_sound=card\n"); break;
     case PAGES: page_sel = (page_sel + dir + Gadget_PageCount()) % Gadget_PageCount(); break;
     case HELP: help_page = (help_page + dir + HELP_COUNT) % HELP_COUNT; break;
     default: return;
@@ -460,6 +465,10 @@ static void drawValue()
       if (settings::saver() == settings::Saver::Low) note = L("UNTIL IT IS CHARGED", "ŞARJ OLANA KADAR");
       break;
     }
+    case ALARMSND:
+      value = settings::alarmCard() ? L("MUSIC CARD", "MÜZİK KARTI") : L("RADIO", "RADYO");
+      if (settings::alarmCard()) note = L("THE MUSIC PAGE'S TRACK", "MÜZİK SAYFASINDAKİ ŞARKI");
+      break;
     default: break;
   }
   centered(value.c_str(), VALUE_Y, 4, LIT_INK);

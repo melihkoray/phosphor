@@ -21,6 +21,7 @@ void ClockFaces_Banner(const String &line);
 #include "Weather.h"
 struct RadioFaceData {
   String channel, genre, station, line, time, volume_label;
+  String line_vfd;  // the same line in the VFD look's wording (it has room for "·")
   String genres[7];
   int group, groups, volume;
   bool playing, show_volume, failed;
@@ -34,7 +35,7 @@ struct WeatherFace {
   String days[3];
 };
 void RadioFaces_Draw(const RadioFaceData &face);
-void RadioFaces_Border();
+void RadioFaces_Border(bool playing);  // the C64 border loads like a tape while the page's source plays
 void WeatherFaces_Draw(const WeatherFace &face);
 void MachineLabel(const String &s, int x, int y, uint16_t color, bool shadow = false);
 void MachinePanel(int x, int y, int w, int h);

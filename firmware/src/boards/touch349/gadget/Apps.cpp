@@ -110,6 +110,7 @@ void Apps_TapMenu(Mode menu, int x, int y)
 static const App *cur = nullptr;
 static Mode from_menu = Mode::Tools;
 static bool radio_paused = false;
+static uint32_t gen_at_stop = 0;  // Radio_Gen() just after the app stopped the radio
 
 bool Apps_Active() { return cur != nullptr; }
 bool Apps_FullScreen() { return cur && cur->full_screen; }
@@ -146,6 +147,7 @@ bool Apps_Open(const char *key)
   if (a->needs_speaker && Radio_On()) {
     radio_paused = true;
     Radio_Stop();
+    gen_at_stop = Radio_Gen();
   }
   if (a->enter) a->enter();
   state.mode = Mode::App;
@@ -162,7 +164,8 @@ static void finish()
   cur = nullptr;
   if (radio_paused) {
     radio_paused = false;
-    Radio_Play(Radio_Station());
+    // the station, or the card track where it stopped; not when something else played since (an alarm)
+    if (Radio_Gen() == gen_at_stop) Radio_Resume();
   }
 }
 

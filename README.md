@@ -7,9 +7,9 @@
 ![Phosphor on the Waveshare 3.49" bar: the snowy cabin, the fireplace, the ocean liner, the radio, 21, a storm and the fish tank](media/readme/board-3d.webp)
 
 Phosphor turns the **[Waveshare ESP32-S3-Touch-LCD-3.49](https://www.waveshare.com/esp32-s3-touch-lcd-3.49.htm)**,
-a 640×172 bar display, into a retro desk gadget: a clock, weather, internet radio, timers, pixel scenes to leave
-running, three games and a few small tools. Every page is drawn four times, as an old vacuum-fluorescent display
-(VFD), C64-style, Amiga-style and 2600-style.
+a 640×172 bar display, into a retro desk gadget: a clock, weather, internet radio, music from a microSD card, timers,
+pixel scenes to leave running, three games and a few small tools. Every page is drawn four times, as an old
+vacuum-fluorescent display (VFD), C64-style, Amiga-style and 2600-style.
 
 ![The same clock and scenes in the VFD, C64, Amiga and 2600 looks](media/readme/hero.gif)
 
@@ -50,6 +50,20 @@ Up to seven genre buttons; tap one again for the next station. The dancers and t
 Find stations on the settings page through [Radio Browser](https://www.radio-browser.info) or paste your own stream
 (MP3 and AAC). The alarm wakes you with it.
 
+## Music from the microSD card
+
+Put MP3s on a microSD card (FAT32; cards over 32 GB come as exFAT and need reformatting) in a `music` folder, or
+anywhere on the card if it has no `music` folder, and slide it into the board's slot. The **Music** page, next to the
+radio, plays them in the radio's four looks: the keys under the title are back, play/pause, next and shuffle, a tap
+anywhere else plays or pauses, and holding the title reads the card again. It plays `.mp3`, `.aac`, `.m4a` and
+`.wav`, up to 2000 tracks, in name order (`2 song` before `10 song`, folders together) or shuffled. Each track is
+followed by the next; an app or game with sound pauses the music and it goes on where it stopped. After a restart
+the page starts at the track played last.
+
+**Alarm sound** (on the settings page under Alarm, or **Settings > Alarm sound** on the board) picks what it
+plays: the radio, or the music card, which plays the track on the Music page from its start. With no card, no tracks
+on it or a track that will not play, the alarm plays the radio instead.
+
 ## One page, four machines
 
 ![The snowy cabin, the fireplace and the weather in the VFD, C64-style, Amiga-style and 2600-style looks](media/readme/machines.png)
@@ -81,7 +95,7 @@ The other pages, shown here in the VFD look:
 
 | | |
 |---|---|
-| ![Clock](media/clock.gif) | **Clock.** Big segment digits, date, battery, 12 or 24 hour. Alarm: tap the bell for every day, weekdays, one time or off, tap the alarm hours (+1) or minutes (+5) to set it; pick single days on the settings page. It wakes you with the radio: tap for ten more minutes, hold to stop it. |
+| ![Clock](media/clock.gif) | **Clock.** Big segment digits, date, battery, 12 or 24 hour. Alarm: tap the bell for every day, weekdays, one time or off, tap the alarm hours (+1) or minutes (+5) to set it; pick single days on the settings page. It wakes you with the radio or the music card: tap for ten more minutes, hold to stop it. |
 | ![Weather](media/weather.gif) | **Weather.** Now and the next three days for your city ([Open-Meteo](https://open-meteo.com), no key). Tap for the days after. |
 | ![Timer](media/timer.gif) | **Timer.** Add or remove 1, 5 or 10 minutes by touch, up to 99; it rings at the end. |
 | ![Study](media/study.gif) | **Focus timer.** Pomodoro rounds in a little study room. |
@@ -116,7 +130,7 @@ menu (in a game, from the pause or title screen).
 ![The Settings page, Amiga-style](media/screens/settings-amiga.png)
 
 The last page. Look, clock style, temperature unit, language (English or Turkish), brightness, city, auto page turn,
-holiday lights, night dimming, which pages show, help pages for every gesture, Wi-Fi (with a QR code that opens the
+holiday lights, night dimming, alarm sound (radio or music card), which pages show, help pages for every gesture, Wi-Fi (with a QR code that opens the
 settings page on your phone) and About (version, and a note when a newer one is out).
 
 ## Setup
@@ -169,6 +183,9 @@ changes brightness (hold 5 s to forget Wi-Fi and open the setup again), RESET re
 - **`desk.local` does not open:** be on the same Wi-Fi as the board. Some Android phones cannot open `.local`: use a
   computer, or the board's IP address.
 - **A station does not play:** use Test on the settings page. MP3 and AAC streams are tested.
+- **The music page says NO CARD:** the card must be FAT32 (cards over 32 GB come as exFAT: reformat them as FAT32).
+  Push it in until it clicks, then hold the title on the music page to read it again. **NO MP3 ON THE CARD:** put
+  `.mp3`, `.aac`, `.m4a` or `.wav` files in a `music` folder (FLAC and OGG do not play).
 
 ## Building it yourself
 
@@ -196,14 +213,16 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 |---|---|
 | `GET /status` | JSON status (IP, page, battery, ...) |
 | `GET /screen` | the current screen, raw RGB565 640×172 |
-| `POST /page` `name=clock\|radio\|weather\|timer\|study\|move\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
+| `POST /page` `name=clock\|radio\|music\|weather\|timer\|study\|move\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
 | `POST /cmd` `name=radio arg=next\|stop\|toggle\|<index>` | radio control (also `vol`, `alarm`, `timer`) |
 | `POST /cmd` `name=alarm arg=<HH:MM>\|on\|off\|daily\|weekdays\|days\|once\|snooze\|stop` | the alarm; `days` are the ones picked in the settings (`days=135` is Monday, Wednesday, Friday) |
 | `POST /cmd` `name=move arg=start\|pause\|reset\|skip` | the 25/5 movement reminder |
+| `POST /cmd` `name=sd arg=play\|pause\|next\|prev\|stop\|<n>\|<n>@<seconds>\|shuffle\|unshuffle\|rescan` | music from the microSD card: `play` the current track (after a restart, the one played last), track `n` (from 0, in play order), optionally from a second; `rescan` reads the card again. The state JSON shows `card` (`ready`, `empty`, `nocard`), `track_count`, `source` (`card` or `stream`), `track`, `track_title`, `track_artist`, `position_s`, `duration_s`, `shuffle` and `alarm_sound`. A build with `-DPHOSPHOR_TEST_COMMANDS` also takes `root:<folder>` (read only that folder), `unroot` and `yank` (unmount the card under the player) for `tools/test_card.py` |
+| `POST /cmd` `name=sdlist arg=<from>,<n>` | the card's tracks in play order, at most 50 at a time: `{"from":0,"tracks":[{"i":0,"path":"/music/..."}]}` |
 | `POST /cmd` `name=theme arg=vfd\|c64\|amiga\|atari` | change the look |
 | `POST /cmd` `name=app arg=fener\|blackjack\|runner\|level\|coin\|breathe\|score\|lamp\|close` | open an app or game, or close it |
 | `POST /text` `text=... title=... ttl=60` | show a message |
-| `GET/POST /api/settings` | the settings as `key=value` lines (POST needs the header `X-Phosphor: 1`) |
+| `GET/POST /api/settings` | the settings as `key=value` lines (POST needs the header `X-Phosphor: 1`); what the alarm plays is `alarm_sound=radio\|card` |
 | `POST /update` | firmware update, needs the `X-Token` header (see above) |
 
 ## Security notes

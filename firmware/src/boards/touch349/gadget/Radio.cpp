@@ -2,7 +2,10 @@
 
 #include "Radio.h"
 #include <Audio.h>
+#include <SD_MMC.h>
 #include <math.h>
+#include <esp_random.h>
+#include "Playlist.h"
 
 // Waveshare ESP32-S3-Touch-LCD-3.49 audio: ES8311 DAC on the main I2C bus, I2S pins as in the vendor demo.
 #define I2S_MCLK_PIN 7
@@ -15,6 +18,12 @@
 #define STALL_RECONNECT_MS 9000
 #define MAX_RETRIES 3
 #define AMP_OFF_AFTER_MS 2000
+#define CARD_MAX_FAILS 5          // tracks in a row that would not play: give up (a folder of broken files)
+#define CARD_OPEN_TIMEOUT_MS 15000  // a track that has made no sound this long after it was opened has failed
+// A playing track that has made no sound this long has stopped reading (the card was pulled, or the file breaks off):
+// the library waits for such a file forever. Longer than its 8 s header timeout, which ends in an EOF of its own.
+#define CARD_STALL_MS 10000
+#define RESUME_HERE UINT32_MAX    // CardPlay start_s: where Radio_Stop left the track
 
 static I2cMasterBus *bus = nullptr;
 static i2c_master_dev_handle_t codec = nullptr;
@@ -22,8 +31,34 @@ static void (*amp)(bool) = nullptr;
 static Audio *audio = nullptr;
 static volatile bool ready = false;
 
-static volatile bool cmd_pending = false;
+// Commands from the UI thread to the radio task, in order. A stream URL rides beside the queue in want_url, under
+// cmd_mux, so the task never copies a URL that a second Radio_Play is rewriting (the latest URL wins).
+// stream_cmds counts the play/stop commands not yet taken, so Radio_State() answers at once after a call.
+enum class CmdKind : uint8_t {
+  Stop, Play, CardRescan, CardPlay, CardStep, CardPause, CardShuffle,
+#ifdef PHOSPHOR_TEST_COMMANDS
+  CardYank,
+#endif
+};
+struct RadioCmd {
+  CmdKind kind;
+  int16_t arg;       // Play: station index (-1 = a test URL); CardPlay: track; CardStep: +1 / -1; CardShuffle: on
+  uint32_t start_s;  // CardPlay: the second to start at (0 = the start, RESUME_HERE = where Radio_Stop left it)
+};
+static QueueHandle_t cmd_q = nullptr;
+static portMUX_TYPE cmd_mux = portMUX_INITIALIZER_UNLOCKED;
+static volatile int stream_cmds = 0;
+static volatile CardStatus card_status = CardStatus::Unknown;
+static volatile int track_count = 0;
 static volatile bool want_on = false;
+
+// The card source. track is a play-order index (Playlist); the radio task owns the playlist and the card.
+static volatile RadioSource source = RadioSource::Stream;
+static volatile int track = 0;
+static volatile bool shuffled = false;
+static volatile bool card_eof = false, card_open_failed = false;
+static volatile uint32_t pos_s = 0, len_s = 0, resume_s = 0;
+static char prefer_path[256] = "";  // under cmd_mux: the track to make current after a load
 static volatile int want_station = 3;
 static volatile int station = 3;
 static char want_url[256] = "", url_cur[256] = "";  // set by the UI thread, copied by the radio task
@@ -32,7 +67,9 @@ static volatile int volume_pct = 60;
 static volatile uint32_t ramp_start_ms = 0, ramp_ms = 0;
 
 static SemaphoreHandle_t title_mx = nullptr;
+static SemaphoreHandle_t list_mx = nullptr;  // the card's track list, while a scan or a shuffle rewrites it
 static char title[160] = "";
+static char card_title[160] = "", card_artist[96] = "", track_path[256] = "";  // under title_mx too
 
 // ---------- ES8311 ----------
 
@@ -356,8 +393,11 @@ void Radio_Beep(int hz, int ms, int count, int gap_ms)
 }
 
 // Called by the audio library with every decoded block (48 kHz stereo, after volume).
+static volatile uint32_t decoded_ms = 0;  // when the decoder last gave audio (the library's task)
+
 void audio_process_i2s(int16_t *outBuff, int32_t validSamples, bool *continueI2S)
 {
+  if (validSamples > 0) decoded_ms = millis();
   spectrumFeed(outBuff, validSamples);
   if (beepActive()) {
     beepMix(outBuff, validSamples, false);
@@ -366,6 +406,8 @@ void audio_process_i2s(int16_t *outBuff, int32_t validSamples, bool *continueI2S
 }
 
 // ---------- stream ----------
+
+static int applied_volume = -1;  // what the library was last given
 
 static void applyVolume()
 {
@@ -378,15 +420,15 @@ static void applyVolume()
       v = 4 + (v - 4) * (int)t / (int)ramp_ms;
     }
   }
-  static int last = -1;
-  if (v != last) {
+  if (v != applied_volume) {
     audio->setVolume(v);
-    last = v;
+    applied_volume = v;
   }
 }
 
 static void connect(int idx)
 {
+  source = RadioSource::Stream;
   if (idx >= 0) station = idx;
   rstate = RadioState::Connecting;
   xSemaphoreTake(title_mx, portMAX_DELAY);
@@ -396,6 +438,138 @@ static void connect(int idx)
   audio->connecttohost(url_cur);
 }
 
+static uint32_t track_start_ms = 0;
+static uint32_t connect_ms = 0;  // just before the track was opened: sound after this is the track's
+static int card_fails = 0;
+
+// The track opened has given sound (the library still says "running" for a file it can no longer read).
+static bool cardSounded() { return (int32_t)(decoded_ms - connect_ms) > 0; }
+
+// The library's stopSong() closes the file only while it runs: a paused track stopped as it is stays open, and the
+// next remount of the card then fails every read. So a pause ends before anything stops it.
+static uint32_t stopAudio()
+{
+  if (rstate == RadioState::Paused) {
+    audio->setVolume(0);  // the resume can let one block out before the stop: no click
+    applied_volume = -1;  // the next play sets the volume again
+    audio->pauseResume();
+  }
+  return audio->stopSong();
+}
+
+// The task gives up on playing (no card, nothing on it): want_on goes false unless a newer command is waiting, which
+// would otherwise be skipped as stopped (say the alarm's fallback station, posted while the card was being read).
+static void wantOff()
+{
+  portENTER_CRITICAL(&cmd_mux);
+  if (!stream_cmds) want_on = false;
+  portEXIT_CRITICAL(&cmd_mux);
+}
+
+// Opens track t (play order) at start_s; a file that will not open is handled as a failed track by the task loop.
+static void cardConnect(int t, uint32_t start_s)
+{
+  const char *path = Playlist_Path(t);
+  if (!path) return;
+  source = RadioSource::Card;
+  track = t;
+  rstate = RadioState::Connecting;
+  xSemaphoreTake(title_mx, portMAX_DELAY);
+  strlcpy(track_path, path, sizeof(track_path));
+  card_title[0] = card_artist[0] = 0;
+  xSemaphoreGive(title_mx);
+  pos_s = start_s;
+  len_s = 0;
+  amp(true);
+  connect_ms = millis();
+  bool ok = audio->connecttoFS(SD_MMC, path, start_s ? (int32_t)start_s : -1);
+  card_eof = false;  // anything before this was the previous file's
+  card_open_failed = !ok;
+  track_start_ms = millis();
+}
+
+// The track ended (or never started): the next one, unless the card is gone or too many in a row failed.
+static void cardAdvance(bool failed)
+{
+  int n = Playlist_Count();
+  card_fails = failed ? card_fails + 1 : 0;
+  int next = n ? (track + 1) % n : 0;
+  // No card-detect line: a pulled card shows up here. Looked at before giving up, or a card with one track would stay
+  // "ready" on a dead mount.
+  if (n && ((failed && !SdCard_Present()) || !SdCard_Exists(Playlist_Path(next)))) {
+    audio->stopSong();
+    SdCard_Unmount();
+    rstate = RadioState::Off;
+    wantOff();
+    track_count = 0;
+    card_status = CardStatus::NoCard;
+    return;
+  }
+  if (!n || card_fails >= min(CARD_MAX_FAILS, n)) {
+    audio->stopSong();
+    rstate = RadioState::Failed;
+    wantOff();  // given up: the next alarm starts the sound again
+    return;
+  }
+  cardConnect(next, 0);
+}
+
+// Mounts and scans the card if that has not happened yet (or the card was pulled). True when it has tracks.
+static bool cardReady(void (*pump)())
+{
+  if (card_status == CardStatus::Ready) return true;
+  card_status = CardStatus::Unknown;
+  xSemaphoreTake(list_mx, portMAX_DELAY);
+  CardStatus st = SdCard_Load(pump);
+  track_count = Playlist_Count();
+  if (shuffled) Playlist_Shuffle(true, esp_random);
+  // the track played last keeps its place when the card is read again; the one remembered at boot is only for the
+  // first read
+  char want[256];
+  xSemaphoreTake(title_mx, portMAX_DELAY);
+  strlcpy(want, track_path, sizeof(want));
+  xSemaphoreGive(title_mx);
+  if (!want[0]) {
+    portENTER_CRITICAL(&cmd_mux);
+    strlcpy(want, prefer_path, sizeof(want));
+    portEXIT_CRITICAL(&cmd_mux);
+  }
+  int t = want[0] ? Playlist_Find(want) : -1;
+  if (t < 0 && track >= track_count) t = 0;  // the old index is past the end of this card's list
+  if (t >= 0) track = t;
+  xSemaphoreGive(list_mx);
+  card_status = st;
+  return st == CardStatus::Ready;
+}
+
+// Keeps a stream fed while the card is scanned (SdCard_Load calls it every few directory entries).
+static void pumpStream()
+{
+  if (rstate == RadioState::Connecting || rstate == RadioState::Playing) {
+    applyVolume();
+    audio->loop();
+  }
+}
+
+static volatile uint32_t radio_gen = 0;  // counts the play and stop commands (Radio_Gen)
+
+// want: 1 / 0 sets want_on with the count, so the task never sees one without the other; -1 leaves it.
+static void post(RadioCmd c, bool stream, int want = -1)
+{
+  if (stream) {
+    portENTER_CRITICAL(&cmd_mux);
+    stream_cmds++;
+    if (want >= 0) want_on = want != 0;
+    radio_gen++;
+    portEXIT_CRITICAL(&cmd_mux);
+  }
+  if (xQueueSend(cmd_q, &c, 0) != pdTRUE && stream) {  // 8 waiting: this one is dropped
+    portENTER_CRITICAL(&cmd_mux);
+    stream_cmds--;
+    portEXIT_CRITICAL(&cmd_mux);
+  }
+}
+
 static void radioTask(void *)
 {
   uint32_t last_ok_ms = 0;
@@ -403,20 +577,148 @@ static void radioTask(void *)
   bool amp_on = false;
   static int16_t beep_buf[480 * 2];
   for (;;) {
-    if (cmd_pending) {
-      cmd_pending = false;
-      if (want_on) {
-        retries = 0;
-        last_ok_ms = millis();
-        strlcpy(url_cur, want_url, sizeof(url_cur));
-        connect(want_station);
-      } else {
-        audio->stopSong();
-        rstate = RadioState::Off;
+    RadioCmd c;
+    while (xQueueReceive(cmd_q, &c, 0) == pdTRUE) {
+      switch (c.kind) {
+        case CmdKind::Play: {
+          // A Stop asked for after this Play wins, as with the single command slot before the queue: the boot
+          // selects the saved station with Play + Stop, and connecting then (no network yet) asserts in lwIP.
+          portENTER_CRITICAL(&cmd_mux);
+          bool on = want_on;
+          if (on) strlcpy(url_cur, want_url, sizeof(url_cur));
+          stream_cmds--;
+          portEXIT_CRITICAL(&cmd_mux);
+          if (!on) break;
+          if (rstate == RadioState::Paused) stopAudio();  // a paused card track: close its file first
+          retries = 0;
+          last_ok_ms = millis();
+          connect(c.arg);
+          break;
+        }
+        case CmdKind::Stop: {
+          portENTER_CRITICAL(&cmd_mux);
+          stream_cmds--;
+          portEXIT_CRITICAL(&cmd_mux);
+          bool card_on = source == RadioSource::Card && rstate != RadioState::Off && rstate != RadioState::Failed;
+          uint32_t at = stopAudio();  // seconds into the file
+          if (source == RadioSource::Card) resume_s = card_on ? at : 0;  // a failed track starts over
+          card_eof = false;
+          rstate = RadioState::Off;
+          break;
+        }
+        case CmdKind::CardRescan:
+          if (source == RadioSource::Card && rstate != RadioState::Off) {
+            stopAudio();
+            rstate = RadioState::Off;
+            want_on = false;
+          }
+          card_status = CardStatus::NoCard;  // forces cardReady to load
+          cardReady(pumpStream);
+          last_ok_ms = millis();  // the scan is not a stalled stream
+          break;
+        case CmdKind::CardPlay: {
+          portENTER_CRITICAL(&cmd_mux);
+          bool on = want_on;
+          // An earlier failure must not show for a moment as this command's: a ringing alarm would leave the card for it.
+          if (on && rstate == RadioState::Failed) rstate = RadioState::Connecting;
+          stream_cmds--;
+          portEXIT_CRITICAL(&cmd_mux);
+          if (!on) break;  // a later Stop wins, as for streams
+          if (rstate != RadioState::Off) stopAudio();  // a stream, or a paused track
+          rstate = RadioState::Connecting;
+          if (!cardReady(nullptr)) {
+            rstate = RadioState::Off;
+            wantOff();
+            break;
+          }
+          int n = Playlist_Count();
+          int t = c.arg == -1 ? track : c.arg;
+          if (t < 0 || t >= n) t = 0;
+          card_fails = 0;
+          cardConnect(t, c.start_s == RESUME_HERE ? resume_s : c.start_s);
+          break;
+        }
+        case CmdKind::CardStep: {
+          portENTER_CRITICAL(&cmd_mux);
+          stream_cmds--;
+          portEXIT_CRITICAL(&cmd_mux);
+          if (rstate != RadioState::Off) stopAudio();
+          if (!cardReady(nullptr)) {
+            rstate = RadioState::Off;
+            wantOff();
+            break;
+          }
+          int n = Playlist_Count();
+          bool restart = c.arg < 0 && pos_s > 3 && source == RadioSource::Card && rstate == RadioState::Playing;
+          int t = restart ? track : (track + c.arg + n) % n;
+          card_fails = 0;
+          cardConnect(t, 0);
+          break;
+        }
+        case CmdKind::CardPause:
+          if (source == RadioSource::Card && rstate == RadioState::Playing) {
+            audio->pauseResume();
+            rstate = RadioState::Paused;
+            want_on = false;
+          } else if (source == RadioSource::Card && rstate == RadioState::Paused) {
+            audio->pauseResume();
+            decoded_ms = millis();  // the pause was no stall
+            rstate = RadioState::Playing;
+            want_on = true;
+          } else {
+            want_on = rstate == RadioState::Connecting || rstate == RadioState::Playing;  // nothing to pause yet
+          }
+          break;
+        case CmdKind::CardShuffle:
+          if (card_status == CardStatus::Ready) {
+            char cur[256];
+            xSemaphoreTake(title_mx, portMAX_DELAY);
+            strlcpy(cur, track_path, sizeof(cur));
+            xSemaphoreGive(title_mx);
+            xSemaphoreTake(list_mx, portMAX_DELAY);
+            Playlist_Shuffle(c.arg != 0, esp_random);
+            xSemaphoreGive(list_mx);
+            int t = Playlist_Find(cur);
+            if (t >= 0) track = t;
+          }
+          shuffled = c.arg != 0;
+          break;
+#ifdef PHOSPHOR_TEST_COMMANDS
+        case CmdKind::CardYank:  // tests: the card goes away under the player, as when it is pulled
+          SD_MMC.end();
+          break;
+#endif
       }
     }
     bool streaming = rstate == RadioState::Connecting || rstate == RadioState::Playing;
-    if (streaming) {
+    if (streaming && source == RadioSource::Card) {
+      applyVolume();
+      audio->loop();
+      if (audio->isRunning() && cardSounded()) {  // Playing means it is heard: the alarm relies on that
+        if (rstate == RadioState::Connecting) rstate = RadioState::Playing;
+        last_sound_ms = millis();
+        static uint32_t cached_ms = 0;
+        // right after a start mid-track the library still says 0 s for about a second: keep the start until then
+        if (millis() - cached_ms > 1000 && millis() - track_start_ms > 1500) {
+          cached_ms = millis();
+          pos_s = audio->getAudioCurrentTime();
+          len_s = audio->getAudioFileDuration();
+        }
+      }
+      if (card_open_failed) {
+        card_open_failed = false;
+        cardAdvance(true);
+      } else if (card_eof) {
+        card_eof = false;
+        cardAdvance(!cardSounded());  // a file that ends without a sound (header timeout, nothing to decode) failed
+      } else if (rstate == RadioState::Connecting && millis() - track_start_ms > CARD_OPEN_TIMEOUT_MS) {
+        stopAudio();
+        cardAdvance(true);
+      } else if (rstate == RadioState::Playing && millis() - decoded_ms > CARD_STALL_MS) {
+        stopAudio();
+        cardAdvance(true);  // a pulled card: the next track is not there, and the card is let go
+      }
+    } else if (streaming) {
       applyVolume();
       audio->loop();
       if (audio->isRunning()) {
@@ -462,6 +764,7 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
   bus = i2c;
   amp = amp_fn;
   title_mx = xSemaphoreCreateMutex();
+  list_mx = xSemaphoreCreateMutex();
   spectrumInit();
   if (!codecBegin()) {
     Serial.println("radio: ES8311 not answering");
@@ -470,6 +773,19 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
     if (m.e == Audio::evt_streamtitle && m.msg) {
       xSemaphoreTake(title_mx, portMAX_DELAY);
       strlcpy(title, m.msg, sizeof(title));
+      xSemaphoreGive(title_mx);
+    }
+    // Only flags and copies here: the library holds a mutex around this callback, so starting the next file from
+    // it would deadlock. The radio task acts on card_eof after audio->loop().
+    if (m.e == Audio::evt_eof && source == RadioSource::Card) card_eof = true;
+    if (m.e == Audio::evt_id3data && m.msg) {
+      static const char *const TITLE[] = { "Title: ", "Title/Songname/Content description: " };
+      static const char *const ARTIST[] = { "Artist: ", "Lead artist(s)/Lead performer(s)/Soloist(s)/Performing group: " };
+      xSemaphoreTake(title_mx, portMAX_DELAY);
+      for (const char *p : TITLE)
+        if (!strncmp(m.msg, p, strlen(p))) strlcpy(card_title, m.msg + strlen(p), sizeof(card_title));
+      for (const char *p : ARTIST)
+        if (!strncmp(m.msg, p, strlen(p))) strlcpy(card_artist, m.msg + strlen(p), sizeof(card_artist));
       xSemaphoreGive(title_mx);
     }
   };
@@ -484,6 +800,7 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
   audio->setConnectionTimeout(3000, 6000);
   audio->setVolumeSteps(100);
   audio->setVolume(volume_pct);
+  cmd_q = xQueueCreate(8, sizeof(RadioCmd));
   xTaskCreatePinnedToCore(radioTask, "radio", 8192, nullptr, 3, nullptr, 0);
   ready = true;
   Serial.println("radio: ready");
@@ -496,40 +813,143 @@ void Radio_Play(int idx)
   if (idx < 0 || idx >= settings::stationCount()) {
     return;
   }
-  strlcpy(want_url, settings::station(idx).url.c_str(), sizeof(want_url));
+  const char *url = settings::station(idx).url.c_str();
+  portENTER_CRITICAL(&cmd_mux);
+  strlcpy(want_url, url, sizeof(want_url));
   want_station = idx;
   station = idx;
-  want_on = true;
-  cmd_pending = true;
+  portEXIT_CRITICAL(&cmd_mux);
+  source = RadioSource::Stream;
+  post({ CmdKind::Play, (int16_t)idx, 0 }, true, 1);
 }
 
 void Radio_PlayUrl(const char *url)
 {
+  portENTER_CRITICAL(&cmd_mux);
   strlcpy(want_url, url, sizeof(want_url));
   want_station = -1;
-  want_on = true;
-  cmd_pending = true;
+  portEXIT_CRITICAL(&cmd_mux);
+  post({ CmdKind::Play, -1, 0 }, true, 1);
 }
 
 void Radio_Stop()
 {
-  want_on = false;
   ramp_ms = 0;
-  cmd_pending = true;
+  post({ CmdKind::Stop, 0, 0 }, true, 0);
+}
+
+void Radio_PlayCard(int t, uint32_t start_s)
+{
+  // no card or no tracks when last read: it is read again, and until then it says so ("reading", not "no card")
+  if (card_status == CardStatus::NoCard || card_status == CardStatus::Empty) card_status = CardStatus::Unknown;
+  source = RadioSource::Card;
+  post({ CmdKind::CardPlay, (int16_t)t, start_s }, true, 1);
+}
+
+void Radio_CardStep(int dir)
+{
+  source = RadioSource::Card;
+  post({ CmdKind::CardStep, (int16_t)(dir < 0 ? -1 : 1), 0 }, true, 1);
+}
+
+void Radio_CardPause()
+{
+  if (source == RadioSource::Card && (rstate == RadioState::Playing || rstate == RadioState::Paused)) {
+    want_on = rstate == RadioState::Paused;  // the task confirms
+    post({ CmdKind::CardPause, 0, 0 }, false);
+  } else {
+    Radio_PlayCard(-1, 0);
+  }
+}
+
+#ifdef PHOSPHOR_TEST_COMMANDS
+void Radio_CardYank() { post({ CmdKind::CardYank, 0, 0 }, false); }
+#endif
+
+void Radio_CardPrefer(const char *path)
+{
+  portENTER_CRITICAL(&cmd_mux);
+  strlcpy(prefer_path, path ? path : "", sizeof(prefer_path));
+  portEXIT_CRITICAL(&cmd_mux);
+}
+
+void Radio_CardShuffle(bool on)
+{
+  shuffled = on;
+  post({ CmdKind::CardShuffle, (int16_t)on, 0 }, false);
+}
+
+bool Radio_CardShuffled() { return shuffled; }
+
+void Radio_Resume()
+{
+  if (source == RadioSource::Card) Radio_PlayCard(track, RESUME_HERE);
+  else Radio_Play(station);
+}
+
+RadioSource Radio_Source() { return source; }
+uint32_t Radio_Gen() { return radio_gen; }
+
+RadioState Radio_StateOf(RadioSource s) { return s == source ? Radio_State() : RadioState::Off; }
+
+int Radio_Track() { return track; }
+uint32_t Radio_TrackPosS() { return pos_s; }
+uint32_t Radio_TrackLenS() { return len_s; }
+
+static String locked(const char *s)
+{
+  if (!title_mx) return String();
+  xSemaphoreTake(title_mx, portMAX_DELAY);
+  String t = s;
+  xSemaphoreGive(title_mx);
+  t.trim();
+  return t;
+}
+
+String Radio_TrackPath() { return locked(track_path); }
+String Radio_TrackArtist() { return locked(card_artist); }
+
+String Radio_TrackTitle()
+{
+  String t = locked(card_title);
+  if (t.length()) return t;
+  String p = locked(track_path);  // no tag: the file name without its folder and extension
+  p = p.substring(p.lastIndexOf('/') + 1);
+  int dot = p.lastIndexOf('.');
+  return dot > 0 ? p.substring(0, dot) : p;
+}
+
+String Radio_CardPath(int i)
+{
+  if (card_status != CardStatus::Ready) return String();  // a scan may be rewriting the list
+  if (xSemaphoreTake(list_mx, pdMS_TO_TICKS(100)) != pdTRUE) return String();
+  const char *p = Playlist_Path(i);
+  String path = p ? String(p) : String();
+  xSemaphoreGive(list_mx);
+  return path;
 }
 
 void Radio_Toggle()
 {
-  if (Radio_On()) {
+  if (Radio_On() && source == RadioSource::Stream) {  // the music card playing: the radio is off as far as it shows
     Radio_Stop();
   } else {
     Radio_Play(station);
   }
 }
 
-RadioState Radio_State() { return cmd_pending ? (want_on ? RadioState::Connecting : RadioState::Off) : (RadioState)rstate; }
+RadioState Radio_State() { return stream_cmds > 0 ? (want_on ? RadioState::Connecting : RadioState::Off) : (RadioState)rstate; }
 bool Radio_On() { return want_on; }
 int Radio_Station() { return station; }
+
+CardStatus Radio_Card() { return card_status; }
+int Radio_TrackCount() { return track_count; }
+
+void Radio_CardRescan()
+{
+  card_status = CardStatus::Unknown;  // "unknown" until the scan ends
+  post({ CmdKind::CardRescan, 0, 0 }, false);
+}
 
 String Radio_Title()
 {

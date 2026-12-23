@@ -469,9 +469,9 @@ void RadioFaces_Draw(const RadioFaceData &f)
   setStyle(saved);
 }
 
-void RadioFaces_Border()
+void RadioFaces_Border(bool playing)
 {
-  if(theme::current()!=theme::C64 || Radio_State()!=RadioState::Playing) return;
+  if(theme::current()!=theme::C64 || !playing) return;
   uint8_t lv[RADIO_BANDS]; Radio_Levels(lv);
   int sum=0; for(int i=0;i<RADIO_BANDS;i++) sum+=lv[i];
   static const uint16_t LOAD[] = {

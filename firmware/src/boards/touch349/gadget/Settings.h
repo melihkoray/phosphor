@@ -14,6 +14,8 @@
 //   saver=0                 battery saver: 0 = below 20 % | 1 = always | 2 = never
 //   days=135                days the alarm rings on, 1 = Monday .. 7 = Sunday; empty = the bell's own steps only
 //   focus=25  short=5  long=15   pomodoro minutes
+//   alarm_sound=radio       the alarm plays radio (the last station) | card (the music page's track; the radio
+//                           when the card is missing or has no tracks)
 //   hide=radio,snow         pages left out of the swipe ring (clock and settings cannot be hidden)
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order
 //   station=0|Heart 80s|http://...   group index | name | stream URL (MP3 or AAC over HTTP/HTTPS)
@@ -54,6 +56,7 @@ enum class Saver : uint8_t { Low, On, Off };
 constexpr int SAVER_MODES = 3;
 Saver saver();
 uint8_t alarmDays();  // days picked for the alarm, bit 0 = Monday; 0 = none picked
+bool alarmCard();  // the alarm plays the music card instead of the radio (alarm_sound=card)
 String city();
 // Pages hidden from the ring, by page key ("radio", "snow", ...), as the comma list of the file.
 bool pageHidden(const char *key);
