@@ -1,4 +1,5 @@
 #ifdef BOARD_TOUCH349
+#include "SceneBuffer.h"
 
 #include "Fireplace.h"
 #include "Motion.h"
@@ -335,7 +336,7 @@ static void room()
 // The cat, built from shapes: a body that breathes, a round head, ears, a tail around the front.
 static void cat()
 {
-  static uint8_t mask[30][70];
+  static auto &mask = sceneBuffer<uint8_t[30][70]>();
   memset(mask, 0, sizeof(mask));
   const int ox = 206, oy = 54;  // mask origin on screen
   float t = frame_no * 0.05f;

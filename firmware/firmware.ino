@@ -191,6 +191,7 @@ static void audioInitTask(void *)
 
 void setup()
 {
+  if (psramFound()) heap_caps_malloc_extmem_enable(128);
   Serial.begin(115200);
   delay(300);
 

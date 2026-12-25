@@ -25,7 +25,7 @@ FQBN="esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=o
 APP_MAX=4718592        # app0/app1 in firmware/partitions.csv (0x480000)
 ASSETS_OFFSET=0x910000 # the assets partition
 # The radio stations are MP3 and AAC; the other decoders of the vendored ESP32-audioI2S stay out of the image.
-DEFINES="-DBOARD_TOUCH349 -DAUDIO_NO_FLAC -DAUDIO_NO_OPUS -DAUDIO_NO_VORBIS"
+DEFINES="-DBOARD_TOUCH349 -DCONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=1 -DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=1 -DAUDIO_NO_FLAC -DAUDIO_NO_OPUS -DAUDIO_NO_VORBIS"
 U8G2_VERSION="2.36.18"
 SENSORLIB_VERSION="0.3.1"
 WIFIMANAGER_VERSION="2.0.17"
@@ -34,11 +34,11 @@ VERSION="${PHOSPHOR_VERSION:-$(git describe --tags --always 2>/dev/null || echo 
 
 command -v arduino-cli >/dev/null || { echo "arduino-cli not found: https://arduino.github.io/arduino-cli/"; exit 1; }
 
-arduino-cli lib install "U8g2@${U8G2_VERSION}" "WiFiManager@${WIFIMANAGER_VERSION}" "SensorLib@${SENSORLIB_VERSION}"
+arduino-cli lib install "NimBLE-Arduino@2.6.1" "U8g2@${U8G2_VERSION}" "WiFiManager@${WIFIMANAGER_VERSION}" "SensorLib@${SENSORLIB_VERSION}"
 
 arduino-cli compile --fqbn "$FQBN" \
   --libraries libraries \
-  --build-property "compiler.c.extra_flags=${DEFINES}" \
+  --build-property "compiler.c.extra_flags=${DEFINES} -include \"$PWD/ams_memory.h\"" \
   --build-property "compiler.cpp.extra_flags=${DEFINES} -DFW_VERSION=\"${VERSION}\"" \
   --build-property "upload.maximum_size=${APP_MAX}" \
   --build-path "$BUILD" "$SKETCH"

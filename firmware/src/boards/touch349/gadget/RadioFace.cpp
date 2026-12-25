@@ -1,4 +1,5 @@
 #ifdef BOARD_TOUCH349
+#include "SceneBuffer.h"
 
 #include "RadioFace.h"
 #include <Preferences.h>
@@ -205,7 +206,7 @@ static void buildPose(Cells &g, Pose p)
 }
 
 // Poses are built once, 26 bits a row.
-static uint32_t poses[POSE_COUNT][CH];
+static auto &poses = sceneBuffer<uint32_t[POSE_COUNT][CH]>();
 static bool poses_built = false;
 
 static void buildPoses()
