@@ -60,7 +60,7 @@
 #define SWIPE_MIN_PX 50
 #define VSWIPE_MIN_PX 34
 #define LONG_PRESS_MS 700
-#define TOUCH_POLL_MS 30
+#define TOUCH_POLL_MS 12
 
 #define BUTTON_DEBOUNCE_MS 30
 #define POWER_OFF_HOLD_MS 3000
@@ -601,13 +601,14 @@ bool Touch349Board::readTouch(int &x, int &y)
   if (touch_i2c_.i2c_master_write_read_dev(touch_, cmd, sizeof(cmd), buf, sizeof(buf)) != ESP_OK) {
     return false;
   }
-  if (!(buf[1] > 0 && buf[1] < 5)) {  // number of touch points
+  if (buf[1] != 1) {  // Ignore idle 02 02 ... packets and ambiguous multi-touch.
     return false;
   }
   // The controller reports along the long edge first (0..639), then the short one (0..171), both mirrored against
   // the landscape strip (the same mapping as Waveshare's own demo, whose rotation matches push()).
   int along = ((buf[2] & 0x0f) << 8) | buf[3];
   int across = ((buf[4] & 0x0f) << 8) | buf[5];
+  if (along >= WIDTH || across >= HEIGHT) return false;
   x = constrain(WIDTH - 1 - along, 0, WIDTH - 1);
   y = constrain(NATIVE_W - 1 - across, 0, HEIGHT - 1);
   return true;
@@ -713,6 +714,10 @@ bool Touch349Board::keyDown()
     last_poll_ms_ = now_ms;
     int x = 0, y = 0;
     bool down = readTouch(x, y);
+    // Idle reports can interrupt a continuous stroke. Do not synthesize a hold.
+    static uint32_t last_contact = 0;
+    if (down) last_contact = now_ms;
+    else if (touching_ && display_on_ && now_ms - last_contact < 65) return false;
     if (!display_on_) {
       // Not while PWR is still held from switching off, and not in the first two seconds after powerOff: waking would
       // close the battery latch that the hold just opened, and a hand around the bar touches the glass easily.
