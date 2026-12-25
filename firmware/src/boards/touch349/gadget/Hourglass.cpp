@@ -1,4 +1,5 @@
 #ifdef BOARD_TOUCH349
+#include "SceneBuffer.h"
 
 #include "Hourglass.h"
 #include "Motion.h"
@@ -14,7 +15,7 @@ static constexpr int S = 4, CW = 21, CH = 72, NECK = 36;  // rows < NECK: the "u
 static constexpr int OX = (PW - CW * S) / 2, OY = (PH - CH * S) / 2;
 static const int DURATIONS[] = { 5, 10, 15, 20 };
 
-static uint8_t grid[CH][CW];  // 0 empty, 1/2 sand shades, | 0x80 moved this frame
+static auto &grid = sceneBuffer<uint8_t[CH][CW]>();  // 0 empty, 1/2 sand shades, | 0x80 moved this frame
 static int8_t half[CH];       // inside a row: |x - CW/2| <= half
 static int dur_idx = 1, dir = 1, total = 0;
 static float acc = 0;

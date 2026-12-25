@@ -50,7 +50,7 @@
 // Native panel is portrait: 172 wide, 640 tall. Rows go out in chunks of this many native rows.
 #define NATIVE_W 172
 #define NATIVE_H 640
-#define CHUNK_ROWS 32
+#define CHUNK_ROWS 8
 #define SPI_CLOCK_HZ (40 * 1000 * 1000)
 
 // The panel wants the high byte of each RGB565 pixel first.

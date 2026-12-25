@@ -1,4 +1,5 @@
 #ifdef BOARD_TOUCH349
+#include "SceneBuffer.h"
 
 #include "Gadget.h"
 #include "ClockFaces.h"
@@ -19,6 +20,7 @@
 #include "Px.h"
 #include "Snowglobe.h"
 #include "Radio.h"
+#include "NowPlaying.h"
 #include "RadioFace.h"
 #include "Settings.h"
 #include "SettingsUi.h"
@@ -47,6 +49,7 @@ struct PageInfo {
 static const PageInfo PAGES[] = {
   { Mode::Clock, "clock", "CLOCK", "SAAT", false },
   { Mode::Radio, "radio", "RADIO", "RADYO", true },
+  { Mode::NowPlaying, "nowplaying", "NOW PLAYING", "ŞİMDİ ÇALIYOR", true },
   { Mode::Weather, "weather", "WEATHER", "HAVA DURUMU", true },
   { Mode::Timer, "timer", "TIMER", "SAYAÇ", true },
   { Mode::Study, "study", "FOCUS", "ODAK", true },
@@ -138,6 +141,7 @@ struct Hint {
 };
 static const Hint HINTS[] = {
   { Mode::Clock, "TAP THE BELL: EVERY DAY, ONE TIME, OFF", "ZİLE DOKUN: HER GÜN, TEK SEFER, KAPALI" },
+  { Mode::NowPlaying, "TAP: CONTROL IPHONE", "DOKUN: IPHONE KONTROL" },
   { Mode::Radio, "TAP: PLAY / STOP", "DOKUN: ÇAL / DURDUR" },
   { Mode::Weather, "SWIPE LEFT/RIGHT: NEXT PAGE", "SAĞA/SOLA KAYDIR: SAYFA" },
   { Mode::Timer, "TAP: START / PAUSE", "DOKUN: BAŞLAT / DURAKLAT" },
@@ -597,7 +601,7 @@ static void drawRadio(const DateTime &now)
 // striped synthwave sun, a crescent with stars, drifting clouds in two layers, rain, snow, fog bands, lightning.
 
 static constexpr int SKY_X = 232, SKY_C = 100, SKY_R = 34;
-static uint16_t sky[SKY_R][SKY_C];
+static auto &sky = sceneBuffer<uint16_t[SKY_R][SKY_C]>();
 
 static uint32_t hash32(uint32_t v)
 {
@@ -1245,13 +1249,14 @@ bool Gadget_Draws(Mode m)
   return m == Mode::Clock || m == Mode::Radio || m == Mode::Weather || m == Mode::Aquarium || m == Mode::Snow || m == Mode::Timer ||
          m == Mode::Fire || m == Mode::Sea || m == Mode::Study || m == Mode::Wave || m == Mode::Lava ||
          m == Mode::Hourglass || m == Mode::Settings || m == Mode::Tools || m == Mode::Play || m == Mode::App ||
-         m == Mode::Move;
+         m == Mode::Move || m == Mode::NowPlaying;
 }
 
 void Gadget_Render(const DateTime &now)
 {
   switch (state.mode) {
     case Mode::Clock: drawClock(now); break;
+    case Mode::NowPlaying: NowPlaying_Draw(); break;
     case Mode::Radio: drawRadio(now); break;
     case Mode::Weather: drawWeather(); break;
     case Mode::Timer: drawTimer(); break;
@@ -1310,6 +1315,7 @@ static uint32_t frameMsBase(Mode m)
   if (volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS + 100) return 100;
   switch (m) {
     case Mode::Clock: return theme::current() == theme::C64 ? 50 : ringing ? 150 : 500;
+    case Mode::NowPlaying: return 100;
     case Mode::Radio: return 50;
     case Mode::Weather: return 60;
     case Mode::Aquarium: return 50;
@@ -1470,6 +1476,16 @@ void Gadget_Gesture(Gesture g, int x, int y)
     phase = Phase::Idle;
     state.dirty = true;
     return;
+  }
+  if (state.mode == Mode::NowPlaying) {
+    if (g == Gesture::SwipeUp || g == Gesture::SwipeDown) {
+      NowPlaying_Command(g == Gesture::SwipeUp ? 5 : 6);
+      return;
+    }
+    if (g == Gesture::Tap) {
+      if (y >= 100) NowPlaying_Command(x < 214 ? 4 : x < 426 ? 2 : 3);
+      return;
+    }
   }
   if (state.mode == Mode::App && Apps_Gesture(g, x, y)) {  // an open app owns taps, holds and its own swipes
     state.dirty = true;

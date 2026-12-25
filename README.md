@@ -50,6 +50,17 @@ Up to seven genre buttons; tap one again for the next station. The dancers and t
 Find stations on the settings page through [Radio Browser](https://www.radio-browser.info) or paste your own stream
 (MP3 and AAC). The alarm wakes you with it.
 
+## Now Playing
+
+Swipe left from Radio to open Now Playing. On the iPhone, open Settings → Bluetooth, select **Phosphor**
+and accept pairing. Start playback on the phone. The page shows the active player, track title and artist.
+Tap the bottom row for previous, play/pause or next. Swipe up or down for iPhone volume.
+Dimmed buttons are unavailable in the current player.
+
+Bluetooth LE starts on the first visit. The connection stays active across pages.
+It uses [Apple Media Service](https://developer.apple.com/library/archive/documentation/CoreBluetooth/Reference/AppleMediaService_Reference/Specification/Specification.html)
+for metadata and commands. Audio stays on the iPhone's selected output.
+
 ## One page, four machines
 
 ![The snowy cabin, the fireplace and the weather in the VFD, C64-style, Amiga-style and 2600-style looks](media/readme/machines.png)
@@ -196,7 +207,7 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 |---|---|
 | `GET /status` | JSON status (IP, page, battery, ...) |
 | `GET /screen` | the current screen, raw RGB565 640×172 |
-| `POST /page` `name=clock\|radio\|weather\|timer\|study\|move\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
+| `POST /page` `name=clock\|radio\|nowplaying\|weather\|timer\|study\|move\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
 | `POST /cmd` `name=radio arg=next\|stop\|toggle\|<index>` | radio control (also `vol`, `alarm`, `timer`) |
 | `POST /cmd` `name=alarm arg=<HH:MM>\|on\|off\|daily\|weekdays\|days\|once\|snooze\|stop` | the alarm; `days` are the ones picked in the settings (`days=135` is Monday, Wednesday, Friday) |
 | `POST /cmd` `name=move arg=start\|pause\|reset\|skip` | the 25/5 movement reminder |

@@ -1,4 +1,5 @@
 #ifdef BOARD_TOUCH349
+#include "SceneBuffer.h"
 
 #include "Snowglobe.h"
 #include <time.h>
@@ -21,7 +22,7 @@ struct Flake {
   float x, y, vx, vy;
   uint8_t state;  // 0 = not yet falling, 1 = falling, 2 = settled
 };
-static Flake flakes[FLAKES];
+static auto &flakes = sceneBuffer<Flake[FLAKES]>();
 static int spawned = 0;
 
 static float frand() { return (esp_random() & 0xffff) / 65535.0f; }
@@ -451,7 +452,7 @@ static constexpr int TABLE = 80;
 static constexpr int GFLAKES = 170;
 
 static uint8_t *gscene = nullptr, *gsolid = nullptr;
-static Flake gfl[GFLAKES];
+static auto &gfl = sceneBuffer<Flake[GFLAKES]>();
 static float spin = 0;  // the swirl of the water, + or - for its direction
 static bool globe_ready = false, shake_pending = false;
 static int mini_base = 0;  // the diorama cabin's ground line

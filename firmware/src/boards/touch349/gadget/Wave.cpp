@@ -1,4 +1,5 @@
 #ifdef BOARD_TOUCH349
+#include "SceneBuffer.h"
 
 #include "Wave.h"
 #include "Motion.h"
@@ -23,7 +24,7 @@ static uint32_t frame_no = 0;
 static bool inited = false;
 
 // Per-pixel surface, rebuilt every frame
-static float sy[FW];       // surface y
+static auto &sy = sceneBuffer<float[FW]>();       // surface y
 static int16_t sI[FW];     // floor(sy)
 static uint8_t sF[FW];     // fraction of sy, 0..255
 static uint8_t thick[FW];  // foam band thickness (px), grows on steep or fast water
@@ -41,7 +42,7 @@ struct Bub {
   uint8_t r;
 };
 static constexpr int NF = 64, NB = 14;
-static Foam foam[NF];
+static auto &foam = sceneBuffer<Foam[NF]>();
 static Bub bubs[NB];
 
 static float frand() { return (esp_random() & 0xffff) / 65535.0f; }
@@ -274,7 +275,7 @@ static void buildShip()
 // Pixel version, palette indices, waterline at row 17, pivot (37,17), same liner at half the size
 static constexpr int PSW = 75, PSH = 21;
 static constexpr float PPIV_X = 37, PPIV_Y = 17;
-static uint8_t pship[PSH][PSW];
+static auto &pship = sceneBuffer<uint8_t[PSH][PSW]>();
 
 static void prect(int x0, int y0, int x1, int y1, uint8_t c)
 {
